@@ -26,6 +26,8 @@ jobs:
       matrix: ${{ steps.scan.outputs.matrix }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       - name: Resolve release version from tag
         id: meta
         shell: bash
@@ -81,6 +83,8 @@ jobs:
       matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-go@v6
         with:
           go-version-file: plugins/${{ matrix.plugin }}/go/go.mod
@@ -112,9 +116,14 @@ jobs:
 
   release:
     needs: [discover, build]
+    # 矩阵里有 darwin 任务被排队超时取消（continue-on-error）时，needs 仍会把 build 视为未成功，
+    # 默认会跳过 release；这里只要 discover 成功且工作流未被取消就继续打包，缺失的 darwin 产物由打包脚本警告跳过。
+    if: ${{ !cancelled() && needs.discover.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ env.TAG }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
