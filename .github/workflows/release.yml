@@ -53,15 +53,17 @@ jobs:
           import json, os
           plugins = [p for p in os.environ["PLUGINS_NEWLINE"].splitlines() if p]
           targets = [
-              ("ubuntu-24.04", "linux", "amd64", "so"),
-              ("ubuntu-24.04-arm", "linux", "arm64", "so"),
-              ("windows-latest", "windows", "amd64", "dll"),
-              ("macos-15", "darwin", "arm64", "dylib"),
+              ("ubuntu-24.04", "linux", "amd64", "so", 30),
+              ("ubuntu-24.04-arm", "linux", "arm64", "so", 30),
+              ("windows-latest", "windows", "amd64", "dll", 30),
+              # macOS arm64 是尽力而为：GitHub 托管的 macOS arm64 runner 可能长时间排不到队，
+              # 超时后该矩阵任务失败但不阻塞发布（release 只打包已产出的库）。
+              ("macos-15", "darwin", "arm64", "dylib", 12),
           ]
           include = [
-              {"plugin": plugin, "runner": runner, "goos": goos, "goarch": goarch, "ext": ext}
+              {"plugin": plugin, "runner": runner, "goos": goos, "goarch": goarch, "ext": ext, "timeout": timeout}
               for plugin in plugins
-              for (runner, goos, goarch, ext) in targets
+              for (runner, goos, goarch, ext, timeout) in targets
           ]
           print("plugins=" + json.dumps(plugins, separators=(",", ":")))
           print("matrix=" + json.dumps({"include": include}, separators=(",", ":")))
@@ -71,6 +73,9 @@ jobs:
     name: ${{ matrix.plugin }} · ${{ matrix.goos }}/${{ matrix.goarch }}
     needs: discover
     runs-on: ${{ matrix.runner }}
+    # darwin 构建失败/排队超时不算整体失败，避免 macOS runner 容量问题阻塞发布。
+    continue-on-error: ${{ matrix.goos == 'darwin' }}
+    timeout-minutes: ${{ matrix.timeout }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
@@ -138,6 +143,9 @@ jobs:
               lib_name = f"{row['plugin']}.{row['ext']}"
               source = Path("artifacts") / f"lib-{row['plugin']}-{row['goos']}-{row['goarch']}" / lib_name
               if not source.is_file():
+                  if row["goos"] == "darwin":
+                      print(f"::warning::skipping {row['plugin']} darwin/{row['goarch']}: artifact missing (macOS runner unavailable)")
+                      continue
                   raise SystemExit(f"missing artifact library: {source}")
               staging.mkdir(parents=True, exist_ok=True)
               staged = staging / lib_name
