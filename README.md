@@ -154,7 +154,7 @@ plugins:
 3. 页面、额度卡片、签到按钮等放进 `go/assets/`，用 `management.register` 的 `resources`（`menu` 非空即注册为 OMC 页面）和 `routes`（插件自有管理路由，按 `/plugins/<id>/<subpath>` 命名 -> `/v0/management/plugins/<id>/<subpath>`）暴露。
 4. 本地联调：`make test` → `make build`（Windows 无 gcc 时 `make build CC="zig cc -target x86_64-windows-gnu"`）→ 把 `build/<id>.dll` 放进 CPA 的 `plugins.dir`、在 `plugins.configs.<id>` 写 `enabled: true` → 重启 CPA → 在 OMC 插件页里打开并验证。
 5. 在 `registry.json` 的 `plugins` 数组里加条目（字段见下节），运行 `python3 scripts/validate_registry.py`。
-6. 打 tag（如 `v0.1.0`）推送到本仓库，CI 会构建全部 `plugins/*` 的各平台库，统一打包成 `<id>_<version>_<goos>_<goarch>.zip` + 一份 `checksums.txt` 发布到该 tag 的 Release。
+6. 打 tag（如 `v0.1.0`）推送到本仓库，CI 会构建全部 `plugins/*` 的各平台库，统一打包成 `<id>_<version>_<goos>_<goarch>.zip` + 一份 `checksums.txt` 发布到该 tag 的 Release。`linux/amd64`、`linux/arm64`、`windows/amd64` 为必出目标；`darwin/arm64` 为尽力而为——GitHub 托管 macOS arm64 runner 排不到队时该矩阵任务超时跳过，Release 仍照常发布（需要在 Mac 上可用的插件可本地 `make build GOOS=darwin GOARCH=arm64` 自行构建）。
 
 ## registry.json 字段规范
 

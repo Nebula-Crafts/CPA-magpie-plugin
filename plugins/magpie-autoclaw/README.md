@@ -88,7 +88,7 @@ make package VERSION=0.1.0
 
 ## 接入本地 CPA / OMC
 
-1. 把 `build/magpie-autoclaw.dll`（Linux `.so` / macOS `.dylib`）放进 CPA 的 `plugins.dir`。
+1. 把 `build/magpie-autoclaw.dll`（Linux `.so` / macOS `.dylib`）放进 CPA 的 `plugins.dir`。发布产物在仓库 Release 里：`magpie-autoclaw_<version>_<goos>_<goarch>.zip`（CI 必出 linux/amd64、linux/arm64、windows/amd64；darwin/arm64 视 GitHub macOS runner 容量而定，缺失时可在 Mac 上本地 `make build GOOS=darwin GOARCH=arm64`）。
 2. 在 CPA 的 `config.yaml` 启用并配置：
 
    ```yaml
