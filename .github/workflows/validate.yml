@@ -22,14 +22,44 @@ jobs:
       - name: Package script self-check
         run: python3 -m py_compile scripts/package_plugin.py scripts/validate_registry.py
 
-  plugins:
+  discover:
     runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.scan.outputs.plugins }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Discover plugins
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          plugins=()
+          for dir in plugins/*/; do
+            id="$(basename "$dir")"
+            case "$id" in _*) continue ;; esac
+            [[ -f "$dir/go/go.mod" ]] || continue
+            plugins+=("$id")
+          done
+          if [[ ${#plugins[@]} -eq 0 ]]; then
+            echo "::error::no plugin found under plugins/*/go/go.mod"
+            exit 1
+          fi
+          json="$(printf '%s\n' "${plugins[@]}" | python3 -c 'import json,sys; print(json.dumps([l for l in sys.stdin.read().splitlines() if l], separators=(",", ":")))')"
+          echo "plugins=${json}" >> "$GITHUB_OUTPUT"
+
+  plugins:
+    needs: discover
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        plugin: ${{ fromJson(needs.discover.outputs.plugins) }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          go-version-file: plugins/magpie-template/go/go.mod
-          cache-dependency-path: plugins/magpie-template/go/go.sum
-      - name: Test magpie-template
-        working-directory: plugins/magpie-template/go
+          go-version-file: plugins/${{ matrix.plugin }}/go/go.mod
+          cache-dependency-path: plugins/${{ matrix.plugin }}/go/go.sum
+      - name: Test ${{ matrix.plugin }}
+        working-directory: plugins/${{ matrix.plugin }}/go
         run: go test ./...

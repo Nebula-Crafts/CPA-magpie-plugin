@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "plugin_id": "magpie-autoclaw",
+  "plugin_version": "0.1.0",
+  "i18n": {
+    "description": {
+      "zh": "从 Magpie 插件移植的 AutoClaw（智谱）原生 CPA 插件：国际版网页 OAuth、国内手机验证码与 accessToken 登录，官方客户端指纹复刻对话执行器，积分余额与每日签到额度，以及 Oh-My-CPA 风格管理页。",
+      "en": "Native CLIProxyAPI plugin ported from Magpie's AutoClaw plugin (Zhipu): overseas web OAuth, CN SMS and access-token sign-in, an executor that reproduces the official client fingerprint, credit balance and daily check-in quota, and an Oh-My-CPA styled management page.",
+      "zh-Hant": "從 Magpie 外掛移植的 AutoClaw（智譜）原生 CPA 外掛：國際版網頁 OAuth、國內手機驗證碼與 accessToken 登入，官方客戶端指紋複刻對話執行器，積分餘額與每日簽到額度，以及 Oh-My-CPA 風格管理頁。",
+      "ms": "Pemalam CLIProxyAPI asli yang dipindahkan daripada pemalam AutoClaw Magpie (Zhipu): OAuth web antarabangsa, SMS CN dan log masuk token akses, pelaksana yang meniru cap jari klien rasmi, baki kredit dan kuota daftar masuk harian, serta halaman pengurusan bergaya Oh-My-CPA."
+    }
+  }
+}

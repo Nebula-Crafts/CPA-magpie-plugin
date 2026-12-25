@@ -1,0 +1,447 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AutoClaw</title>
+<style>
+  /* Oh-My-CPA 风格 token（OMC Dark / OMC Light），主题由宿主写在父文档 <html data-theme>。 */
+  :root {
+    color-scheme: dark;
+    --bg: #131314; --surface: #1b1b1c; --elevated: #212123; --fg: #e3e3e4; --fg-2: #a7a7ab;
+    --muted: #7b7b7f; --border: #2b2b2d; --accent: #00a2fb; --success: #10b981; --warn: #f59e0b;
+    --danger: #ef4444; --ring: color-mix(in srgb, var(--fg) 9%, transparent);
+    --lift: color-mix(in srgb, var(--fg) 12.5%, transparent);
+    --radius-sm: 4px; --radius-md: 6px; --radius-lg: 10px; --radius-xl: 12px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f7f7f8; --surface: #f0f0f2; --elevated: #fefefe; --fg: #1e1e20; --fg-2: #525255;
+    --muted: #78787c; --border: #dcdcde; --accent: #1c6ba3; --success: #0f9d76; --warn: #b45309;
+    --danger: #dc2626; --ring: color-mix(in srgb, var(--fg) 9%, transparent);
+    --lift: color-mix(in srgb, var(--fg) 11.5%, transparent);
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--fg); font-family: var(--font-ui); font-size: 13px; line-height: 1.5; min-height: 100vh; -webkit-font-smoothing: antialiased; }
+  .page { max-width: 980px; margin: 0 auto; padding: 24px 24px 48px; display: flex; flex-direction: column; gap: 16px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand img { width: 40px; height: 40px; border-radius: var(--radius-lg); box-shadow: 0 0 0 1px var(--ring); flex: none; }
+  .brand h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+  .brand p { margin: 2px 0 0; color: var(--fg-2); font-size: 13px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: var(--radius-md); background: var(--surface); box-shadow: 0 0 0 1px var(--ring); color: var(--fg-2); font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .chip[data-tone="ok"] .dot { background: var(--success); }
+  .chip[data-tone="warn"] .dot { background: var(--warn); }
+  .chip[data-tone="bad"] .dot { background: var(--danger); }
+  .card { background: var(--surface); border-radius: var(--radius-xl); box-shadow: 0 0 0 1px var(--ring); padding: 16px 18px; }
+  .card h2 { margin: 0 0 10px; font-size: 14px; font-weight: 600; }
+  .card .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+  @media (min-width: 860px) { .grid { grid-template-columns: 1.25fr 1fr; } }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11.5px; background: var(--lift); color: var(--fg-2); }
+  .badge.cn { color: var(--accent); }
+  .badge.ok { color: var(--success); }
+  .badge.bad { color: var(--danger); }
+  .badge.off { color: var(--muted); }
+  .btn { display: inline-flex; align-items: center; justify-content: center; height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-md); background: var(--lift); color: var(--fg); font-size: 12px; font-weight: 500; font-family: inherit; cursor: pointer; white-space: nowrap; }
+  .btn:hover { background: color-mix(in srgb, var(--fg) 18%, transparent); }
+  .btn.primary { background: var(--accent); color: #fff; }
+  .btn.primary:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.sm { height: 24px; padding: 0 8px; font-size: 11.5px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+  .field { display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 140px; }
+  .field label { color: var(--fg-2); font-size: 12px; }
+  input, select { height: 32px; padding: 0 10px; border-radius: var(--radius-md); border: 1px solid var(--border); background: var(--elevated); color: var(--fg); font-family: inherit; font-size: 12.5px; outline: none; min-width: 0; }
+  input:focus, select:focus { border-color: var(--accent); }
+  .msg { font-size: 12px; color: var(--fg-2); min-height: 18px; margin-top: 8px; word-break: break-word; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--success); }
+  .stat { display: flex; align-items: baseline; gap: 8px; margin: 4px 0 12px; }
+  .stat .num { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .stat .unit { color: var(--muted); font-size: 12px; }
+  .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; font-size: 12.5px; }
+  .kv dt { color: var(--muted); margin: 0; }
+  .kv dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; word-break: break-all; }
+  .wallets { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+  .wallets li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 8px; border-radius: var(--radius-sm); background: var(--elevated); font-size: 12px; }
+  .divider { height: 1px; background: var(--border); margin: 12px 0; }
+  .empty { color: var(--muted); text-align: center; padding: 16px 8px; font-size: 12.5px; }
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; flex-wrap: wrap; }
+  .tab { height: 26px; padding: 0 10px; border-radius: 999px; border: 0; background: transparent; color: var(--fg-2); font-size: 12px; cursor: pointer; font-family: inherit; box-shadow: 0 0 0 1px var(--ring); }
+  .tab.active { background: var(--accent); color: #fff; box-shadow: none; }
+  .pane { display: none; }
+  .pane.active { display: block; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="head">
+    <div class="brand">
+      <img id="logo" alt="AutoClaw" src="">
+      <div>
+        <h1>AutoClaw</h1>
+        <p>Magpie 移植 · 国际版 / 国内版账号、积分与每日签到</p>
+      </div>
+    </div>
+    <div class="row">
+      <span class="chip" id="status-chip" data-tone="off"><span class="dot"></span><span id="status-text">加载中…</span></span>
+      <button class="btn" id="refresh-btn" type="button">刷新</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>账号</h2>
+      <p class="hint">国际版（Google / z.ai）在 CPA/OMC 的「OAuth 登录」向导里选择 AutoClaw 条目登录；国内手机验证码与粘贴 accessToken 可在下方添加。</p>
+      <div id="accounts"></div>
+    </div>
+
+    <div class="card">
+      <h2>账号详情</h2>
+      <div id="detail" class="empty">在左侧选择一个账号查看积分与签到</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>添加账号</h2>
+    <div class="tabs">
+      <button class="tab active" data-pane="sms" type="button">国内手机验证码</button>
+      <button class="tab" data-pane="token" type="button">粘贴 accessToken</button>
+    </div>
+
+    <div class="pane active" id="pane-sms">
+      <div class="row">
+        <div class="field" style="max-width:220px">
+          <label for="sms-phone">手机号（11 位，不带 +86）</label>
+          <input id="sms-phone" inputmode="numeric" maxlength="11" placeholder="13800138000">
+        </div>
+        <button class="btn" id="sms-send" type="button">发送验证码</button>
+        <div class="field" style="max-width:160px">
+          <label for="sms-code">验证码</label>
+          <input id="sms-code" inputmode="numeric" placeholder="收到后填写">
+        </div>
+        <button class="btn primary" id="sms-verify" type="button" disabled>登录</button>
+      </div>
+      <div class="msg" id="sms-msg"></div>
+    </div>
+
+    <div class="pane" id="pane-token">
+      <div class="row">
+        <div class="field" style="max-width:170px;flex:none">
+          <label for="token-site">账号站点</label>
+          <select id="token-site">
+            <option value="autoclaw-cn">国内版</option>
+            <option value="autoclaw">国际版</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="token-value">accessToken（可带 Bearer 前缀）</label>
+          <input id="token-value" placeholder="eyJhbGciOi...">
+        </div>
+        <button class="btn primary" id="token-save" type="button">验证并保存</button>
+      </div>
+      <div class="msg" id="token-msg"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  var API = '/v0/management/plugins/magpie-autoclaw';
+  var CPAMC_STORAGE_KEY = 'cli-proxy-auth';
+  var CPAMC_PREFIX = 'cli-proxy-auth:';
+  var CPAMC_SALT = 'cli-proxy-auth-v1';
+  var state = { accounts: [], selected: '', quota: null, pollTimer: null, deviceId: '', smsPhone: '' };
+  function $(id) { return document.getElementById(id); }
+  function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
+
+  function shellRoot() {
+    try { if (window.parent && window.parent !== window && window.parent.document) return window.parent.document.documentElement; } catch (e) {}
+    return null;
+  }
+  function syncTheme() {
+    var root = shellRoot();
+    var theme = root ? root.getAttribute('data-theme') : '';
+    if (theme !== 'light' && theme !== 'dark') {
+      theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+    }
+    document.documentElement.setAttribute('data-theme', theme);
+    var lang = (root && root.getAttribute('lang')) || navigator.language || 'zh-CN';
+    document.documentElement.setAttribute('lang', lang);
+  }
+
+  function managementKey() {
+    try {
+      var raw = window.localStorage.getItem(CPAMC_STORAGE_KEY);
+      if (!raw || raw.indexOf(CPAMC_PREFIX) !== 0) return '';
+      var binary = window.atob(raw.slice(CPAMC_PREFIX.length));
+      var keyBytes = new TextEncoder().encode(CPAMC_SALT + '|' + location.host);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i) ^ keyBytes[i % keyBytes.length];
+      var parsed = JSON.parse(new TextDecoder().decode(bytes));
+      return (parsed && parsed.state && parsed.state.managementKey) || '';
+    } catch (e) { return ''; }
+  }
+
+  function api(path, options) {
+    options = options || {};
+    var headers = Object.assign({ 'Accept': 'application/json' }, options.headers || {});
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    var key = managementKey();
+    if (key) headers['Authorization'] = 'Bearer ' + key;
+    return fetch(API + path, {
+      method: options.method || 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: headers,
+      body: options.body === undefined ? undefined : JSON.stringify(options.body)
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body = null;
+        try { body = text ? JSON.parse(text) : null; } catch (e) { body = { error: text }; }
+        if (!res.ok) {
+          var msg = (body && (body.error || body.message)) || ('HTTP ' + res.status);
+          throw new Error(msg);
+        }
+        return body;
+      });
+    });
+  }
+
+  function setStatus(text, tone) {
+    $('status-text').textContent = text;
+    $('status-chip').setAttribute('data-tone', tone || 'off');
+  }
+
+  function fmtBalance(v) {
+    if (typeof v !== 'number' || !isFinite(v)) return '—';
+    return v.toLocaleString('zh-CN', { maximumFractionDigits: 2 });
+  }
+  function fmtTime(ms) {
+    if (!ms) return '—';
+    var d = new Date(ms);
+    if (isNaN(d.getTime())) return '—';
+    return d.toLocaleString('zh-CN', { hour12: false });
+  }
+
+  function loadAccounts() {
+    setStatus('加载中…', 'off');
+    return api('/overview').then(function (data) {
+      state.accounts = (data && data.accounts) || [];
+      renderAccounts();
+      var plugin = (data && data.plugin) || {};
+      setStatus('插件 v' + (plugin.version || '?') + ' · ' + state.accounts.length + ' 个账号', state.accounts.length ? 'ok' : 'off');
+      if (!state.selected && state.accounts.length) selectAccount(state.accounts[0].auth_index);
+      else if (state.selected && !state.accounts.some(function (a) { return a.auth_index === state.selected; })) {
+        state.selected = '';
+        $('detail').className = 'empty';
+        $('detail').textContent = '在左侧选择一个账号查看积分与签到';
+      }
+    }).catch(function (err) {
+      setStatus('无法连接插件接口：' + (err && err.message || err), 'bad');
+      $('accounts').innerHTML = '<div class="empty">读取账号失败：' + esc(err && err.message || err) + '</div>';
+    });
+  }
+
+  function renderAccounts() {
+    if (!state.accounts.length) {
+      $('accounts').innerHTML = '<div class="empty">还没有 AutoClaw 账号。用下方方式添加，或在登录向导里选择 AutoClaw 国际版。</div>';
+      return;
+    }
+    var rows = state.accounts.map(function (a) {
+      var siteCls = a.site === 'autoclaw-cn' ? 'cn' : '';
+      var stCls = a.disabled ? 'off' : (a.status === 'active' || a.status === 'ok' ? 'ok' : '');
+      var stText = a.disabled ? '已禁用' : (a.status === 'active' || a.status === 'ok' ? '正常' : (a.status || '—'));
+      return '<tr>' +
+        '<td><div style="font-weight:600">' + esc(a.label || a.id || a.auth_index) + '</div>' +
+          '<div style="color:var(--muted);font-size:11.5px;margin-top:2px">' + esc(a.id || '') + (a.has_refresh ? '' : ' · 无 refresh token') + '</div></td>' +
+        '<td><span class="badge ' + siteCls + '">' + esc(a.site_name || a.site) + '</span></td>' +
+        '<td><span class="badge ' + stCls + '">' + esc(stText) + '</span></td>' +
+        '<td style="white-space:nowrap">' +
+          '<button class="btn sm" data-act="select" data-idx="' + esc(a.auth_index) + '" type="button">详情</button> ' +
+          '<button class="btn sm" data-act="checkin" data-idx="' + esc(a.auth_index) + '" type="button">签到</button>' +
+        '</td></tr>';
+    }).join('');
+    $('accounts').innerHTML = '<table><thead><tr><th>账号</th><th>站点</th><th>状态</th><th></th></tr></thead><tbody>' + rows + '</tbody></table>';
+    Array.prototype.forEach.call($('accounts').querySelectorAll('button[data-act]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var idx = btn.getAttribute('data-idx');
+        if (btn.getAttribute('data-act') === 'checkin') doCheckin(idx, btn);
+        else selectAccount(idx);
+      });
+    });
+  }
+
+  function selectAccount(idx) {
+    state.selected = idx;
+    state.quota = null;
+    $('detail').className = '';
+    $('detail').innerHTML = '<div class="empty">读取积分中…</div>';
+    api('/usage?auth_index=' + encodeURIComponent(idx)).then(function (data) {
+      if (state.selected !== idx) return;
+      state.quota = data;
+      renderDetail(data);
+    }).catch(function (err) {
+      if (state.selected !== idx) return;
+      $('detail').className = '';
+      $('detail').innerHTML = '<div class="msg err">读取额度失败：' + esc(err && err.message || err) + '</div>';
+    });
+  }
+
+  function renderDetail(data) {
+    var acc = data.account || {};
+    var html = '';
+    html += '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">' +
+      '<strong style="font-size:14px">' + esc(acc.label || '') + '</strong>' +
+      '<span class="badge ' + (acc.site === 'autoclaw-cn' ? 'cn' : '') + '">' + esc(acc.site_name || acc.site) + '</span></div>';
+    if (typeof data.balance === 'number') {
+      html += '<div class="stat"><span class="num">' + esc(fmtBalance(data.balance)) + '</span><span class="unit">积分余额</span></div>';
+      var wallets = data.wallets || [];
+      if (wallets.length) {
+        html += '<ul class="wallets">' + wallets.map(function (w) {
+          return '<li><span>' + esc(w.name) + '</span><strong>' + esc(fmtBalance(w.balance)) + '</strong></li>';
+        }).join('') + '</ul>';
+      }
+    } else if (data.error) {
+      html += '<div class="msg err">' + esc(data.error) + '</div>';
+    }
+    var ck = data.checkin || {};
+    html += '<div class="divider"></div>';
+    html += '<dl class="kv">';
+    html += '<dt>每日签到</dt><dd>' + (ck.status === 'claimed'
+      ? '今日已签 ✓' + (typeof ck.amount === 'number' ? ' +' + fmtBalance(ck.amount) : '')
+      : (ck.status === 'unclaimed' ? '今日未签' + (typeof ck.amount === 'number' ? '（+' + fmtBalance(ck.amount) + '）' : '') : '未获取到')) + '</dd>';
+    if (typeof ck.streak === 'number' && ck.streak > 0) html += '<dt>连续签到</dt><dd>' + ck.streak + ' 天</dd>';
+    html += '<dt>登录有效期至</dt><dd>' + esc(fmtTime(acc.expires)) + '</dd>';
+    html += '</dl>';
+    html += '<div class="row" style="margin-top:12px">' +
+      '<button class="btn primary" id="detail-checkin" type="button">' + (ck.status === 'claimed' ? '再次签到' : '领取签到奖励') + '</button>' +
+      '<button class="btn" id="detail-reload" type="button">刷新额度</button></div>';
+    html += '<div class="msg" id="detail-msg"></div>';
+    $('detail').innerHTML = html;
+    $('detail-checkin').addEventListener('click', function () { doCheckin(state.selected, this); });
+    $('detail-reload').addEventListener('click', function () { selectAccount(state.selected); });
+  }
+
+  function doCheckin(idx, btn) {
+    if (btn) btn.disabled = true;
+    var msgEl = $('detail-msg');
+    if (msgEl) { msgEl.className = 'msg'; msgEl.textContent = '正在签到…'; }
+    api('/checkin', { method: 'POST', body: { auth_index: idx } }).then(function (res) {
+      var text = '';
+      switch (res && res.outcome) {
+        case 'claimed': text = '签到成功' + (typeof res.credit === 'number' ? ' +' + fmtBalance(res.credit) + ' 积分' : ''); break;
+        case 'done': text = '今日已签到' + (typeof res.credit === 'number' ? '（+' + fmtBalance(res.credit) + '）' : ''); break;
+        case 'ineligible': text = res.message || '该账号暂不可领取'; break;
+        case 'inactive': text = '签到卡片未对该账号展示'; break;
+        default: text = (res && res.message) || '签到失败';
+      }
+      if (msgEl) { msgEl.className = 'msg ' + (res && (res.outcome === 'claimed' || res.outcome === 'done') ? 'ok' : (res && res.outcome === 'inactive' ? '' : 'err')); msgEl.textContent = text; }
+      if (idx === state.selected) selectAccount(idx);
+    }).catch(function (err) {
+      if (msgEl) { msgEl.className = 'msg err'; msgEl.textContent = '签到失败：' + (err && err.message || err); }
+    }).then(function () { if (btn) btn.disabled = false; });
+  }
+
+  function setMsg(id, text, cls) {
+    var el = $(id);
+    el.className = 'msg' + (cls ? ' ' + cls : '');
+    el.textContent = text || '';
+  }
+
+  // 手机验证码
+  $('sms-send').addEventListener('click', function () {
+    var phone = ($('sms-phone').value || '').trim();
+    if (!/^1\d{10}$/.test(phone)) { setMsg('sms-msg', '请输入 11 位手机号（不带 +86）', 'err'); return; }
+    var btn = this; btn.disabled = true;
+    setMsg('sms-msg', '正在发送验证码…');
+    api('/login/sms/send', { method: 'POST', body: { phone: phone } }).then(function (res) {
+      state.deviceId = res.device_id || '';
+      state.smsPhone = phone;
+      $('sms-verify').disabled = !state.deviceId;
+      setMsg('sms-msg', res.message || '验证码已发送', 'ok');
+    }).catch(function (err) {
+      setMsg('sms-msg', '发送失败：' + (err && err.message || err), 'err');
+    }).then(function () { btn.disabled = false; });
+  });
+  $('sms-verify').addEventListener('click', function () {
+    var code = ($('sms-code').value || '').trim();
+    if (!code) { setMsg('sms-msg', '请输入收到的验证码', 'err'); return; }
+    var btn = this; btn.disabled = true;
+    setMsg('sms-msg', '正在登录…');
+    api('/login/sms/verify', { method: 'POST', body: { phone: state.smsPhone, code: code, device_id: state.deviceId } }).then(function (res) {
+      setMsg('sms-msg', '登录成功：' + (res.label || '') + '，账号已保存', 'ok');
+      $('sms-code').value = '';
+      state.deviceId = '';
+      loadAccounts().then(function () {
+        if (res.id) {
+          var found = state.accounts.filter(function (a) { return a.id === res.id || a.auth_index === res.id; })[0];
+          if (found) selectAccount(found.auth_index);
+        }
+      });
+    }).catch(function (err) {
+      setMsg('sms-msg', '登录失败：' + (err && err.message || err), 'err');
+      btn.disabled = false;
+    });
+  });
+
+  // 粘贴 token
+  $('token-save').addEventListener('click', function () {
+    var token = ($('token-value').value || '').trim();
+    if (!token) { setMsg('token-msg', '请粘贴 accessToken', 'err'); return; }
+    var btn = this; btn.disabled = true;
+    setMsg('token-msg', '正在向上游验证 token…');
+    api('/login/token', { method: 'POST', body: { token: token, site: $('token-site').value } }).then(function (res) {
+      setMsg('token-msg', '保存成功：' + (res.label || '') + '（' + (res.site_name || res.site) + '）', 'ok');
+      $('token-value').value = '';
+      loadAccounts();
+    }).catch(function (err) {
+      setMsg('token-msg', '保存失败：' + (err && err.message || err), 'err');
+    }).then(function () { btn.disabled = false; });
+  });
+
+  // 标签页
+  Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (tab) {
+    tab.addEventListener('click', function () {
+      Array.prototype.forEach.call(document.querySelectorAll('.tab'), function (t) { t.classList.remove('active'); });
+      Array.prototype.forEach.call(document.querySelectorAll('.pane'), function (p) { p.classList.remove('active'); });
+      tab.classList.add('active');
+      $('pane-' + tab.getAttribute('data-pane')).classList.add('active');
+    });
+  });
+
+  $('refresh-btn').addEventListener('click', function () {
+    loadAccounts().then(function () { if (state.selected) selectAccount(state.selected); });
+  });
+
+  // 用内嵌 logo 地址作为页面图稿（资源路由需要管理端鉴权，data URL 更稳）
+  function boot() {
+    syncTheme();
+    var root = shellRoot();
+    if (root && typeof MutationObserver !== 'undefined') {
+      try { new MutationObserver(syncTheme).observe(root, { attributes: true, attributeFilter: ['data-theme', 'lang'] }); } catch (e) {}
+    }
+    try {
+      $('logo').src = '/v0/resource/plugins/magpie-autoclaw/logo.svg';
+    } catch (e) {}
+    $('logo').onerror = function () {
+      this.style.display = 'none';
+    };
+    loadAccounts();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+</body>
+</html>
