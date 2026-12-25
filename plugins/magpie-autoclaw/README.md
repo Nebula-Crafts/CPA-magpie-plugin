@@ -4,7 +4,7 @@
 
 - 插件 ID：`magpie-autoclaw`；凭据 provider 键：`autoclaw`（`identifiers`: `autoclaw`（国际版）/ `autoclaw-cn`（国内版））
 - 依赖：`github.com/router-for-me/CLIProxyAPI/v8 v8.1.37`（ABI 1，`schema_version = 16`）
-- 版本：0.1.0
+- 版本：0.1.1（0.1.0 首发；0.1.1 重做登录引导页：OMC 风格明暗主题、分步卡片、错误可重试，登录成功后展示账号、积分与每日签到数据）
 
 ## 能力
 
@@ -25,10 +25,29 @@
 
 ## 登录
 
-1. **国际版网页 OAuth**（`autoclaw`）：CPA 的 `GET/POST /v8/management/oauth/auth-url?provider=autoclaw` 会启动登录流程，`auth.login.start` 返回插件本地引导页地址 `http://127.0.0.1:<port>/?state=<flow>&k=<key>`。本地引导页服务器默认监听 `127.0.0.1:18432`（被占用时顺延到 `19654 / 19723 / 53699`），页面内选择 Google 或 z.ai、通过滑块验证后打开上游授权页，上游回调到 `http://localhost:<port>/auth/callback-<vendor>` 记下 `code/state`，CPA 轮询 `auth.login.poll` 时插件完成 `*-oauth-login` 换取 token 并保存凭据。
-   > 与 Magpie 的差异：Magpie 由宿主浏览器直接打开上游授权页；CPA 下引导页由插件自己提供，滑块回执随 `oauth_start` 一并提交，`oauth_url` 失败信息通过 poll 的 message 回传（在引导页上可见）。
-2. **国内版手机短信**（`autoclaw-cn`）：`POST /userapi/v1/agent-send-code` 发送验证码，页面提交手机号 + 验证码后 `/userapi/v1/agent-login/` 登录；也可在插件页「添加账号」里直接完成，或由 CPA OAuth 入口 `provider=autoclaw-cn` 打开国内引导页。
+1. **国际版网页 OAuth**（`autoclaw`）：在 Oh-My-CPA 的「OAuth 管理 → OAuth 登录」抽屉里选择 **AutoClaw 国际版**，点击「开始 AutoClaw 国际版 登录」，CPA 会调 `/v8/management/oauth/auth-url?provider=autoclaw`，`auth.login.start` 返回插件本地引导页地址 `http://127.0.0.1:<port>/?state=<flow>&k=<key>`。本地引导页服务器默认监听 `127.0.0.1:18432`（被占用时顺延到 `19654 / 19723 / 53699`），页面内选择 Google 或 z.ai、完成滑块验证后点「继续授权」，插件获取上游授权页并在「打开授权页面」里新标签打开；上游回调到 `http://localhost:<port>/auth/callback-<vendor>` 记下 `code/state`，CPA 轮询 `auth.login.poll` 时插件完成 `*-oauth-login` 换取 token 并保存凭据。
+   > 与 Magpie 的差异：Magpie 由宿主浏览器直接打开上游授权页；CPA 下引导页由插件自己提供，滑块回执随 `oauth_start` 一并提交，`oauth_url` 失败信息通过 poll 的 message 与引导页错误条回传。
+2. **国内版手机短信**（`autoclaw-cn`）：抽屉里选择 **AutoClaw 国内版** 后打开本地引导页（或插件页「添加账号」），输入 11 位手机号 → `POST /userapi/v1/agent-send-code` 发送验证码 → 输入验证码 → `/userapi/v1/agent-login/` 登录；也可直接 `POST /v0/management/plugins/magpie-autoclaw/login/sms/send|verify`。
 3. **粘贴 accessToken**：插件页「添加账号 → 粘贴 accessToken」或 `POST /v0/management/plugins/magpie-autoclaw/login/token {token, site}`，先用钱包接口正向校验（`code == 0` 才通过），再读 `/userapi/v1/user-profile` 落盘。
+
+### 本地引导页（`127.0.0.1:<port>`）
+
+引导页按 Oh-My-CPA 的调色板与形状约定实现（9 个核心 token、圆角 6/8/10/12、边缘环 + 浅投影、墨色主按钮，按系统 `prefers-color-scheme` 切换明暗），国际版与国内版各一套：
+
+- **国际版**：步骤 1「选择授权账号」（Google / z.ai 卡片）、步骤 2「完成安全验证」（滑块组件直接绑定「继续授权」，验证通过的回调里提交回执）、步骤 3「在授权页完成登录」（显示授权页 URL 与「打开授权页面」按钮，新标签打开，不冲掉引导页）、状态条（等待 spinner / 红色错误框）。
+- **国内版**：步骤 1「输入手机号」（+86 前缀、发送验证码）、步骤 2「输入短信验证码」（重新发送 60 秒倒计时、登录）。
+- **登录成功态**：隐藏步骤卡片，显示「登录成功」卡片与账号数据快照——已登录账号（显示名、站点、登录来源、有效期至）、积分余额（总额 + 各钱包明细）、每日签到（今日是否已签、奖励积分、连签天数）；取不到额度时显示原因。快照在宿主回调上下文里读一次（`buildFlowSummary`：`fetchWallets` + `readCheckinCard`），会话完成后保留 30 分钟供页面继续查看。
+- **错误可重试**：验证码错误、`oauth_url` 失败等可重试错误不再结束 CPA 会话（poll 继续返回 pending 并在 message 里带回文案），引导页显示错误条并恢复按钮，可直接改输入/重新验证后重试；只有超时与用户取消（`abort`）才以 error 结束。
+- 上游授权回调落点（`/auth/callback-<vendor>`）同样是 OMC 风格结果页：成功页提示已收到授权结果、提供「返回登录页查看结果」，失败页提供「返回登录页重试」。
+
+### 登录好的账号在哪里显示
+
+| 位置 | 显示内容 |
+| --- | --- |
+| Oh-My-CPA「OAuth 管理」页 | 凭证列表按登录入口分组为 **AutoClaw 国际版 / AutoClaw 国内版**（带插件 logo 与账号数），行内显示凭据文件 `autoclaw-<hash12>.json`、额度状态（来自 `quota.fetch`）、启用开关、刷新等操作；「全部账号」里也会汇总 |
+| Oh-My-CPA「插件 → AutoClaw」页 | 插件自有管理页：账号表（显示名、站点、状态、来源、有效期）、「详情」显示积分余额/钱包明细/每日签到与连签并可点「领取签到」、下方「添加账号」支持国内手机验证码与粘贴 accessToken |
+| CPA 管理端 | `GET /v0/management/auth-files` 里的 `autoclaw-*.json`，或 `GET /v0/management/plugins/magpie-autoclaw/overview` 的 `accounts` 数组 |
+| 本地引导页 | 登录成功态直接显示该账号的显示名、站点、有效期、积分余额与签到状态（快照） |
 
 登录态维护：token 过期前 10 分钟刷新（`POST /userapi/v1/refresh`，`code 400002` 时改走 `agent-refresh`，400000 时换 host）；同一 refresh token 的刷新按「单飞 + 60 秒共享结果 + 旋转备忘录（50 条）」去重，RT 只用一次。刷新失败时按上游语义区分：封禁/额度拒绝保留登录并标 403 `keptError`，登录态确已失效才返回 401 让 CPA 判为掉线；401/403 时用钱包路由（`signInHolds`）确认是否仍有效，仍有效则保留登录返回原状态。
 
@@ -105,14 +124,16 @@ make package VERSION=0.1.0
 3. 重启 CPA（不热替换同名动态库）。`GET /v8/management/plugins` 里应看到 `registered: true`、`effective_enabled: true`、`oauth_providers: ["autoclaw","autoclaw-cn"]`、`supports_quota: true` 以及 `pages`。
 4. OMC 控制台「插件 → AutoClaw」打开管理页；CPA 原生面板里对应 `/v0/resource/plugins/magpie-autoclaw/index.html`。
 
-## 验证记录（0.1.0）
+## 验证记录（0.1.1）
 
-- `go test ./...`：14 个单测通过（CGO 关闭与 Zig 提供 C 编译器两种方式均通过），`go vet ./...` 无告警。
-- CPA v8.1.37（18317）+ OMC v0.5.3（18318）加载成功，无管理路由冲突；插件页在 OMC 宿主中渲染（暗色主题空态与注入测试凭据后的详情态均有截图验证）。
-- `/v8/management/oauth/auth-url?provider=autoclaw-cn|autoclaw` 正常返回本地引导页地址，引导页与 `/api/cmd` 校验正常；`/overview`、`/usage`、`/checkin`、`/login/*` 在测试凭据下按预期返回上游语义（未登录 `410000`）。
+- `go test ./...`：17 个单测通过（CGO 关闭与 Zig 提供 C 编译器两种方式均通过；新增 `buildFlowSummary`、引导页渲染占位符替换、可重试错误保持 pending 三组测试），`go vet ./...` 无告警。
+- CPA v8.1.37（18317）+ OMC v0.5.3（18318）加载成功，无管理路由冲突；插件页与 OMC 抽屉（插件分组里两张卡片：AutoClaw 国际版 / AutoClaw 国内版）均渲染正常。
+- 新版引导页实测截图（`omc-test/`）：`guide-intl-light.png` / `guide-intl-dark.png`（国际版步骤 1-2 明暗两套）、`guide-intl-error.png`（上游 `631002` 错误条，按钮恢复可重试）、`guide-cn-light.png` / `guide-cn-error.png`（国内版手机号步骤与本地校验错误）、`guide-intl-done.png`（成功态账号 + 积分钱包 + 每日签到快照）；`omc-oauth-with-account.png` 为 OMC「OAuth 管理」页显示 AutoClaw 国内版分组的截图。
+- 驱动 `/api/cmd` 提交 `oauth_start` 并经 CPA `oauth/status` 轮询，确认上游错误后流程回到步骤 2 且会话未结束（`status=pending`、`step=oauth`、`error=获取授权页失败: 当前版本已停止服务…`），可在引导页直接重试。
 
 ### 已知限制
 
 - **海外网页 OAuth 目前无法端到端完成**：向 `https://autoglm-api.autoglm.ai/userapi/overseasv1/google-oauth-url`（以及各探测过的 `X-Version` / `X-Channel` 组合）请求时上游返回 `{"code":631002,"msg":"当前版本已停止服务，请前往官网下载最新版"}`；本插件已按官方 2.0.3 指纹与 Magpie 协议实现，但上游不接受该路径，需要等 Magpie 侧更新新版协议后再同步。钱包、资料、模型目录接口在各指纹下响应正常，说明 host 与路径无误。
 - 国内短信登录与粘贴 token 仅用测试凭据验证到接口层（未登录 `410000`），真实账号的收发短信、签到领取与刷新旋转需要实测。
-- CPA 的 `/v8/management/oauth/status` 不会把插件的 `oauth_url` 失败文案作为状态展示，错误只出现在本地引导页上。
+- CPA 的 `/v8/management/oauth/status` 不会把插件的 `oauth_url` 失败文案作为状态展示（OMC 抽屉仍显示等待），错误与重试都在本地引导页里。
+- OMC 抽屉里的步骤 2「授权回调」是它对所有插件流程统一渲染的输入框，CPA 不会把粘贴的回调转交给插件轮询；远端授权的回调由插件本地引导页（`/auth/callback-<vendor>`）承接，无需手动粘贴。

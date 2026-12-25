@@ -28,15 +28,16 @@ OMC 控制台读取 CPA 的插件商店：内置 `Official` 源、编译进 OMC 
 
 ## 已发布插件
 
-### magpie-autoclaw（AutoClaw，0.1.0）
+### magpie-autoclaw（AutoClaw，0.1.1）
 
 从 Magpie 插件 `@magpie-community/opencode-autoclaw-auth`（0.2.47）移植的 AutoClaw（智谱）订阅池插件：
 
 - 登录：国际版网页 OAuth（Google / z.ai，插件本地引导页 `127.0.0.1:18432` 起）、国内版手机短信、粘贴 accessToken
+- 登录引导页（0.1.1）：OMC 风格明暗主题、分步卡片、错误可重试；登录成功态直接展示账号、积分钱包与每日签到数据
 - 执行器：复刻官方客户端指纹头（海外 `officialChatHeaders` 2.0.3、国内 `managedHeaders` 2.1.0），请求体去标记与整形，非流式/流式（`host.http.do_stream` 透传），同凭据并发闸门
 - 模型：静态种子表 + 上游模型目录（按 `gates` 过滤，失败回退静态表）
 - 额度：积分余额（v2 → v1 回退）+ 每日签到卡片/领取
-- 页面：OMC 控制台「插件 → AutoClaw」，管理路由在 `/v0/management/plugins/magpie-autoclaw/...`
+- 页面：OMC 控制台「插件 → AutoClaw」，管理路由在 `/v0/management/plugins/magpie-autoclaw/...`；登录好的账号显示在 OMC「OAuth 管理」页的 AutoClaw 国际版 / 国内版分组与插件页账号表里
 
 配置（CPA `plugins.configs.magpie-autoclaw`）：
 
@@ -134,10 +135,11 @@ plugins:
 │        ├─ rewrite.go               # 请求体整形与去标记（unflag）
 │        ├─ executor.go              # 非流式/流式执行器、并发闸门
 │        ├─ quota.go                 # 积分余额、签到卡片与领取
-│        ├─ login.go                 # 本地 OAuth 引导页、短信、粘贴 token、auth.parse
+│        ├─ login.go                 # 本地 OAuth 引导页服务、短信、粘贴 token、auth.parse
+│        ├─ login_pages.go           # OMC 风格引导页/结果页模板、成功态数据快照
 │        ├─ management.go            # 插件自有管理路由
 │        ├─ resources.go             # 页面/图稿/omc.json 与路由注册
-│        ├─ plugin_test.go           # 单测（14 个）
+│        ├─ plugin_test.go           # 单测（17 个）
 │        └─ assets/                  # index.html、logo.svg、omc.json（go:embed）
 ├─ scripts/
 │  ├─ validate_registry.py           # 校验 registry.json（对齐 omc-community 规则）

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "plugin_id": "magpie-autoclaw",
-  "plugin_version": "0.1.0",
+  "plugin_version": "0.1.1",
   "i18n": {
     "description": {
       "zh": "从 Magpie 插件移植的 AutoClaw（智谱）原生 CPA 插件：国际版网页 OAuth、国内手机验证码与 accessToken 登录，官方客户端指纹复刻对话执行器，积分余额与每日签到额度，以及 Oh-My-CPA 风格管理页。",

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/router-for-me/CLIProxyAPI/v8/sdk/pluginapi"
 )
@@ -368,5 +369,87 @@ func TestAuthForAndParseAuthRoundTrip(t *testing.T) {
 	}
 	if got := parsed.Auth.Label; got != "小明" {
 		t.Fatalf("unexpected parsed label %q", got)
+	}
+}
+
+func TestBuildFlowSummary(t *testing.T) {
+	sender := &fakeSender{handler: func(req pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
+		switch {
+		case strings.Contains(req.URL, walletsPath):
+			return jsonResp(200, `{"code":0,"data":{"total_balance":1280.5,"wallets":[{"display_name":"积分","balance":1000},{"display_name":"体验金","balance":280.5},{"display_name":"隐藏","balance":9,"display":false}]}}`), nil
+		case strings.HasSuffix(req.URL, checkinCardPth):
+			return jsonResp(200, `{"code":0,"data":{"biz_date":"2026-12-25","claim_status":"unclaimed","card_visible":true,"daily":{"amount":20,"streak":{"current_streak_days":5}}}}`), nil
+		}
+		return jsonResp(404, `{}`), nil
+	}}
+	c := credential{Type: credentialProvider, OAuthProvider: siteCN, Access: "tok", UID: "u1", Name: "演示账号", Phone: "13800138000", Source: "sms"}
+	summary := buildFlowSummary(sender, authFor(c))
+	if summary == nil {
+		t.Fatal("summary is nil")
+	}
+	if summary.Label != "演示账号" || summary.SiteName != "AutoClaw 国内版" || summary.Source != "sms" {
+		t.Fatalf("unexpected identity: %+v", summary)
+	}
+	if summary.Balance == nil || *summary.Balance != 1280.5 {
+		t.Fatalf("unexpected balance: %+v", summary.Balance)
+	}
+	if len(summary.Wallets) != 2 || summary.Wallets[1].Name != "体验金" {
+		t.Fatalf("hidden wallet should be skipped: %+v", summary.Wallets)
+	}
+	if summary.Checkin["status"] != "unclaimed" || summary.Checkin["amount"] != 20.0 || summary.Checkin["streak"] != 5 {
+		t.Fatalf("unexpected checkin: %+v", summary.Checkin)
+	}
+
+	denied := &fakeSender{handler: func(req pluginapi.HTTPRequest) (pluginapi.HTTPResponse, error) {
+		return jsonResp(200, `{"code":410000,"msg":"用户未登录，请重新登录"}`), nil
+	}}
+	failed := buildFlowSummary(denied, authFor(c))
+	if failed == nil || failed.Balance != nil || !strings.Contains(failed.QuotaError, "410000") {
+		t.Fatalf("expected quota error summary, got %+v", failed)
+	}
+}
+
+func TestRenderAuthPages(t *testing.T) {
+	for _, site := range []string{siteOverseas, siteCN} {
+		page := renderAuthPage(site, "flow123", "key456")
+		for _, want := range []string{"flow123", "key456", "data:image/svg+xml;base64,", "renderSummary", "prefers-color-scheme"} {
+			if !strings.Contains(page, want) {
+				t.Fatalf("%s page missing %q", site, want)
+			}
+		}
+		for _, left := range []string{"__STATE__", "__KEY__", "__CSS__", "__SUMMARY_JS__", "__STATUS__", "__LOGO__"} {
+			if strings.Contains(page, left) {
+				t.Fatalf("%s page left placeholder %q", site, left)
+			}
+		}
+	}
+	if isCN(siteCN) == false || !strings.Contains(renderAuthPage(siteCN, "a", "b"), "手机验证码登录") {
+		t.Fatal("cn page should be the sms variant")
+	}
+	if !strings.Contains(renderAuthPage(siteOverseas, "a", "b"), "网页授权登录") {
+		t.Fatal("overseas page should be the web oauth variant")
+	}
+}
+
+func TestPollLoginKeepsRetryableErrorPending(t *testing.T) {
+	f := &loginFlow{ID: "retry-flow", Key: "k", Site: siteOverseas, Expires: time.Now().Add(time.Minute), Status: "pending", Step: "oauth", Error: "获取授权页失败: 当前版本已停止服务"}
+	putFlow(f)
+	defer deleteFlow(f.ID)
+	resp, err := pollLogin(pluginapi.AuthLoginPollRequest{Provider: siteOverseas, State: f.ID}, &fakeSender{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != pluginapi.AuthLoginStatusPending || !strings.Contains(resp.Message, "已停止服务") {
+		t.Fatalf("retryable error should stay pending, got %+v", resp)
+	}
+	f.mu.Lock()
+	f.Fatal = true
+	f.mu.Unlock()
+	resp, err = pollLogin(pluginapi.AuthLoginPollRequest{Provider: siteOverseas, State: f.ID}, &fakeSender{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Status != pluginapi.AuthLoginStatusError {
+		t.Fatalf("fatal error should end the session, got %+v", resp)
 	}
 }

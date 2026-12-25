@@ -49,7 +49,9 @@ type loginFlow struct {
 	ExpectedState  string
 
 	Pending string
+	Fatal   bool
 	Auth    *pluginapi.AuthData
+	Summary *flowSummary
 }
 
 var loginFlows = struct {
@@ -166,7 +168,10 @@ func flowView(f *loginFlow) map[string]any {
 		"captcha_config": f.Captcha,
 		"vendor":         f.Vendor,
 		"site":           f.Site,
+		"site_name":      displayName(f.Site),
 		"phone":          f.Phone,
+		"summary":        f.Summary,
+		"expires_at":     f.Expires.UnixMilli(),
 	}
 }
 
@@ -179,7 +184,7 @@ func serveLoginPage(w http.ResponseWriter, r *http.Request) {
 	key := r.URL.Query().Get("k")
 	f := getFlow(id)
 	if f == nil {
-		http.Error(w, "登录会话不存在或已过期，请回控制台重新发起登录", http.StatusNotFound)
+		writeNoticePage(w, http.StatusNotFound, "登录会话不存在", "本次登录已过期或已结束，请回到 Oh-My-CPA 控制台重新发起 AutoClaw 登录。", "", "", false)
 		return
 	}
 	f.mu.Lock()
@@ -187,16 +192,13 @@ func serveLoginPage(w http.ResponseWriter, r *http.Request) {
 	site := f.Site
 	f.mu.Unlock()
 	if !ok {
-		http.Error(w, "forbidden: open the sign-in page the console gives", http.StatusForbidden)
+		writeNoticePage(w, http.StatusForbidden, "无法打开登录页", "请使用控制台给出的登录链接，或重新发起 AutoClaw 登录。", "", "", false)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	page := fmt.Sprintf(loginPageHTML, id, key)
-	if site == siteCN {
-		page = fmt.Sprintf(cnLoginPageHTML, id, key)
-	}
-	_, _ = io.WriteString(w, page)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = io.WriteString(w, renderAuthPage(site, id, key))
 }
 
 func serveFlowAPI(w http.ResponseWriter, r *http.Request) {
@@ -268,12 +270,20 @@ func serveFlowCmd(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": f.Error})
 		return
 	}
+	if f.Status == "done" {
+		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": errFlowFinished.Error()})
+		return
+	}
 	switch body.Action {
 	case "vendor":
 		if body.Vendor == "zai" {
 			f.Vendor = "zai"
 		} else {
 			f.Vendor = "google"
+		}
+		if f.Step == "oauth" && f.Pending == "" {
+			f.Error = ""
+			f.Message = ""
 		}
 	case "send_code":
 		phone := strings.TrimSpace(body.Phone)
@@ -309,11 +319,17 @@ func serveFlowCmd(w http.ResponseWriter, r *http.Request) {
 		f.CaptchaReceipt = strings.TrimSpace(body.Receipt)
 		f.Pending = "oauth_url"
 		f.Step = "oauth"
+		f.Status = "waiting"
 		f.Message = "正在获取授权页地址…"
 		f.Error = ""
+		f.AuthorizeURL = ""
+		f.ExpectedState = ""
+		f.OAuthCode = ""
+		f.OAuthState = ""
 	case "abort":
 		f.Pending = ""
 		f.Status = "error"
+		f.Fatal = true
 		f.Error = "用户取消登录"
 	default:
 		_ = json.NewEncoder(w).Encode(map[string]any{"ok": false, "error": "unknown action"})
@@ -332,13 +348,14 @@ func serveOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	state := r.URL.Query().Get("state")
 	f := findFlowByExpectedState(state)
 	if f == nil {
-		writeCallbackPage(w, false, "授权尚未发起或已结束，请回控制台重新发起登录。")
+		writeCallbackPage(w, false, "授权尚未发起或已结束，请回控制台重新发起登录。", "")
 		return
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	backURL := fmt.Sprintf("http://127.0.0.1:%d/?state=%s&k=%s", localLogin.port, f.ID, f.Key)
 	if code == "" || f.Vendor != vendor {
-		writeCallbackPage(w, false, "回调校验失败，已拒绝——请重新发起登录。")
+		writeCallbackPage(w, false, "回调校验失败，已拒绝——请重新发起登录。", backURL)
 		return
 	}
 	f.OAuthCode = code
@@ -347,17 +364,15 @@ func serveOAuthCallback(w http.ResponseWriter, r *http.Request) {
 	f.Step = "exchanging"
 	f.Message = "授权成功，正在换取登录令牌…"
 	f.Error = ""
-	writeCallbackPage(w, true, "")
+	writeCallbackPage(w, true, "", backURL)
 }
 
-func writeCallbackPage(w http.ResponseWriter, ok bool, note string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
+func writeCallbackPage(w http.ResponseWriter, ok bool, note, backURL string) {
 	if ok {
-		_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>AutoClaw 登录</title><body style="font-family:system-ui,sans-serif;padding:48px;text-align:center"><h2>授权完成</h2><p>已收到授权结果，可以关闭此页面并返回控制台。</p></body>`)
+		writeNoticePage(w, http.StatusOK, "授权完成", "已收到授权结果，正在换取登录令牌并保存账号。可关闭此页，登录页会自动显示账号与额度信息。", backURL, "返回登录页查看结果", true)
 		return
 	}
-	_, _ = io.WriteString(w, `<!doctype html><meta charset="utf-8"><title>AutoClaw 登录</title><body style="font-family:system-ui,sans-serif;padding:48px;text-align:center"><h2>授权未能完成</h2><p>`+note+`</p></body>`)
+	writeNoticePage(w, http.StatusOK, "授权未能完成", note, backURL, "返回登录页重试", false)
 }
 
 // ---- AuthProvider ----
@@ -430,9 +445,15 @@ func pollLogin(req pluginapi.AuthLoginPollRequest, sender httpSender) (pluginapi
 		return pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusSuccess, Auth: auth}, nil
 	}
 	if f.Error != "" && f.Pending == "" {
-		msg := f.Error
+		if f.Fatal {
+			msg := f.Error
+			f.mu.Unlock()
+			return pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusError, Message: msg}, nil
+		}
+		// 可重试的错误（验证码错误、授权页获取失败等）：会话继续等待，引导页可改写输入后重试。
+		pending.Message = f.Error
 		f.mu.Unlock()
-		return pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusError, Message: msg}, nil
+		return pending, nil
 	}
 	pending.Message = f.Message
 	if f.Pending == "" || f.Processing {
@@ -521,6 +542,12 @@ func pollLogin(req pluginapi.AuthLoginPollRequest, sender httpSender) (pluginapi
 	f.Error = ""
 	f.mu.Unlock()
 	if auth != nil {
+		// 在宿主回调上下文里读取一次账号数据（积分、签到），给引导页的成功态展示。
+		summary := buildFlowSummary(sender, *auth)
+		f.mu.Lock()
+		f.Summary = summary
+		f.Expires = time.Now().Add(flowRetentionAfterDone)
+		f.mu.Unlock()
 		return pluginapi.AuthLoginPollResponse{Status: pluginapi.AuthLoginStatusSuccess, Auth: *auth}, nil
 	}
 	return pending, nil
@@ -709,178 +736,3 @@ func parseAuth(req pluginapi.AuthParseRequest) pluginapi.AuthParseResponse {
 	}
 	return pluginapi.AuthParseResponse{Handled: true, Auth: a}
 }
-
-// ---- 页面模板 ----
-
-const loginPageHTML = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>AutoClaw 网页登录</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
- body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6fa;display:flex;justify-content:center;padding:40px 16px;margin:0;color:#1e1e20}
- .card{background:#fff;border-radius:14px;max-width:420px;width:100%%;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
- h1{font-size:18px;margin:0 0 6px} p{color:#525255;font-size:13px;line-height:1.6;margin:6px 0}
- .vendors{display:flex;gap:8px;margin:14px 0}
- .vendors label{flex:1;border:1px solid #dcdcde;border-radius:10px;padding:10px;text-align:center;cursor:pointer;font-size:13px}
- .vendors input{display:none} .vendors input:checked+span{color:#1c6ba3;font-weight:600}
- button{width:100%%;padding:12px;border:0;border-radius:10px;background:#1c6ba3;color:#fff;font-size:14px;cursor:pointer;margin-top:10px}
- button:disabled{opacity:.5;cursor:default}
- #captchaBox{margin:14px 0;padding:14px;border:1px dashed #ccc;border-radius:10px;display:none}
- #captchaEle{min-height:44px}
- .msg{font-size:13px;margin-top:12px;color:#1c6ba3;min-height:20px;word-break:break-word}
- .err{color:#dc2626} .ok{color:#0f9d76}
- .hidden{display:none}
-</style></head><body>
-<div class="card">
-  <h1>AutoClaw 国际版登录</h1>
-  <p>选择登录方式并完成授权。授权完成后本页自动结束，请返回控制台。</p>
-  <div class="vendors">
-    <label><input type="radio" name="v" value="google" checked><span>Google 账号</span></label>
-    <label><input type="radio" name="v" value="zai"><span>z.ai 账号</span></label>
-  </div>
-  <div id="captchaBox"><div id="captchaEle"></div><button id="triggerBtn" class="hidden" type="button"></button></div>
-  <button id="goBtn">继续授权</button>
-  <div class="msg" id="msg"></div>
-</div>
-<script>
-(function(){
- var STATE='%s', KEY='%s';
- var HIDDEN_TRIGGER='captcha-trigger-'+(Date.now()%%1000000);
- var $=function(id){return document.getElementById(id)};
- var msg=$('msg'), goBtn=$('goBtn'), captchaReady=false, captchaCfg=null, captchaLoaded=false;
- function api(path){return path+'?state='+encodeURIComponent(STATE)+'&k='+encodeURIComponent(KEY)}
- function show(t,cls){msg.className='msg'+(cls?' '+cls:''); msg.textContent=t||''}
- function vendor(){var el=document.querySelector('input[name=v]:checked'); return el?el.value:'google'}
- function post(action,extra){
-   var body=Object.assign({state:STATE,k:KEY,action:action,vendor:vendor()},extra||{});
-   return fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()});
- }
- function loadCaptcha(cfg){
-   if(captchaLoaded) return;
-   captchaLoaded=true;
-   var s=document.createElement('script');
-   s.src='https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js';
-   s.onload=function(){
-     try{
-       window.initAliyunCaptcha({
-         SceneId:cfg.scene_id, prefix:cfg.prefix||'',
-         mode:'popup', element:'#captchaEle', button:'#'+HIDDEN_TRIGGER,
-         captchaVerifyCallback:function(params){
-           var receipt=typeof params==='string'?params:(params&&typeof params.captchaVerifyParam==='string'?params.captchaVerifyParam:JSON.stringify(params||{}));
-           // 直接把回执随 oauth_start 提交
-           post('oauth_start',{receipt:receipt}).then(function(){ show('正在获取授权页…'); });
-           return {captchaResult:true};
-         },
-         captchaFailCallback:function(){show('滑块验证失败，请重试','err')}
-       });
-       captchaReady=true;
-     }catch(e){show('滑块初始化失败：'+(e&&e.message||e),'err');}
-   };
-   s.onerror=function(){show('滑块脚本加载失败，可尝试关闭验证后重试','err');};
-   document.head.appendChild(s);
- }
- function refresh(){
-   fetch(api('/api/flow'),{cache:'no-store'}).then(function(r){return r.json()}).then(function(f){
-     if(f.error){show(f.error,'err');return;}
-     if(f.status==='done'||f.step==='done'){show('登录成功 ✓ 请返回控制台并关闭此页','ok'); goBtn.disabled=true; return;}
-     if(f.error){show(f.error,'err');}
-     else if(f.message){show(f.message);}
-     if(f.authorize_url && f.step==='oauth_wait'){
-       show('正在跳转授权页…');
-       if(!window.__jumped){window.__jumped=true; location.href=f.authorize_url;}
-     }
-   }).catch(function(){});
- }
- goBtn.addEventListener('click',function(){
-   var cfg=captchaCfg||{};
-   if(cfg.enabled && !captchaReady){
-     show('请先完成滑块验证');
-     return;
-   }
-   goBtn.disabled=true; show('正在获取授权页…');
-   post('oauth_start',{receipt:''}).then(function(r){
-     if(!r.ok){show(r.error||'操作失败','err'); goBtn.disabled=false;}
-   });
- });
- document.querySelectorAll('input[name=v]').forEach(function(el){el.addEventListener('change',function(){window.__jumped=false; post('vendor',{vendor:vendor()});});});
- fetch(api('/api/flow')).then(function(r){return r.json()}).then(function(f){
-   captchaCfg=f.captcha_config||{enabled:false};
-   if(captchaCfg.enabled){
-     $('captchaBox').style.display='block';
-     $('captchaEle').innerHTML='<button id="'+HIDDEN_TRIGGER+'" type="button" style="padding:10px 16px;border:1px solid #dcdcde;border-radius:8px;background:#fff;cursor:pointer">完成滑块验证</button>';
-     loadCaptcha(captchaCfg);
-     show('请先完成滑块验证，再点击「继续授权」');
-   } else { show('点击「继续授权」打开授权页'); }
- });
- setInterval(refresh,1200);
-})();
-</script></body></html>`
-
-const cnLoginPageHTML = `<!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><title>AutoClaw 手机验证码登录</title>
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<style>
- body{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;background:#f5f6fa;display:flex;justify-content:center;padding:40px 16px;margin:0;color:#1e1e20}
- .card{background:#fff;border-radius:14px;max-width:420px;width:100%%;padding:28px;box-shadow:0 8px 30px rgba(0,0,0,.08)}
- h1{font-size:18px;margin:0 0 6px;text-align:center} p{color:#525255;font-size:13px;line-height:1.6;margin:6px 0}
- input{width:100%%;padding:12px;border:1px solid #dcdcde;border-radius:10px;font-size:14px;margin-top:10px;box-sizing:border-box}
- button{width:100%%;padding:12px;border:0;border-radius:10px;background:#1c6ba3;color:#fff;font-size:14px;cursor:pointer;margin-top:10px}
- button:disabled{opacity:.5;cursor:default}
- .msg{font-size:13px;margin-top:12px;color:#1c6ba3;min-height:20px} .err{color:#dc2626} .ok{color:#0f9d76}
- .hidden{display:none}
-</style></head><body>
-<div class="card">
-  <h1>AutoClaw 国内版 · 手机验证码登录</h1>
-  <div id="stepPhone">
-    <p>输入 11 位手机号（不带 +86），我们会发送验证码短信。</p>
-    <input id="phone" placeholder="13800138000" inputmode="numeric" maxlength="11">
-    <button id="sendBtn">发送验证码</button>
-  </div>
-  <div id="stepCode" class="hidden">
-    <p id="phoneTip"></p>
-    <input id="code" placeholder="验证码" inputmode="numeric">
-    <button id="verifyBtn">登录</button>
-    <button id="resendBtn" style="background:#fff;color:#1c6ba3;border:1px solid #dcdcde">重新发送</button>
-  </div>
-  <div class="msg" id="msg"></div>
-</div>
-<script>
-(function(){
- var STATE='%s', KEY='%s';
- var $=function(id){return document.getElementById(id)};
- var msg=$('msg');
- function show(t,cls){msg.className='msg'+(cls?' '+cls:''); msg.textContent=t||''}
- function post(action,extra){
-   var body=Object.assign({state:STATE,k:KEY,action:action},extra||{});
-   return fetch('/api/cmd',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json()});
- }
- $('sendBtn').addEventListener('click',function(){
-   var phone=($('phone').value||'').trim();
-   if(!/^1\d{10}$/.test(phone)){show('请输入 11 位手机号（不带 +86）','err');return;}
-   $('sendBtn').disabled=true; show('正在发送验证码…');
-   post('send_code',{phone:phone}).then(function(r){ if(!r.ok){show(r.error||'发送失败','err'); $('sendBtn').disabled=false;} });
- });
- function verify(){
-   var code=($('code').value||'').trim();
-   if(!code){show('请输入收到的验证码','err');return;}
-   $('verifyBtn').disabled=true; show('正在登录…');
-   post('verify',{code:code}).then(function(r){ if(!r.ok){show(r.error||'登录失败','err'); $('verifyBtn').disabled=false;} });
- }
- $('verifyBtn').addEventListener('click',verify);
- $('resendBtn').addEventListener('click',function(){ $('stepCode').className='hidden'; $('stepPhone').className=''; show(''); });
- function refresh(){
-   fetch('/api/flow?state='+encodeURIComponent(STATE)+'&k='+encodeURIComponent(KEY),{cache:'no-store'}).then(function(r){return r.json()}).then(function(f){
-     if(f.error){show(f.error,'err');return;}
-     if(f.status==='done'||f.step==='done'){show('登录成功 ✓ 请返回控制台并关闭此页','ok'); return;}
-     if(f.step==='code'||f.step==='verifying'){
-       $('stepPhone').className='hidden'; $('stepCode').className='';
-       $('phoneTip').textContent='验证码已发送到 '+String(f.phone||'').replace(/^(\d{3})\d{4}(\d{4})$/,'$1****$2');
-       if(f.step==='code'){ $('verifyBtn').disabled=false; $('resendBtn').disabled=false; }
-     }
-     if(f.step==='code' && f.message){ $('verifyBtn').disabled=false; }
-     if(f.error){ show(f.error,'err'); $('verifyBtn').disabled=false; $('sendBtn').disabled=false; }
-     else if(f.message){ show(f.message); }
-   }).catch(function(){});
- }
- setInterval(refresh,1200);
-})();
-</script></body></html>`

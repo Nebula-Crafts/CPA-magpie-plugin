@@ -6,7 +6,7 @@
       "name": "AutoClaw",
       "description": "从 Magpie 移植的 AutoClaw（智谱）原生 CPA 插件：国际版网页 OAuth、国内手机短信与 accessToken 登录，复刻官方客户端指纹的对话执行器，积分余额与每日签到额度，以及 Oh-My-CPA 风格管理页。",
       "author": "Nebula-Crafts",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "repository": "https://github.com/Nebula-Crafts/CPA-magpie-plugin",
       "logo": "https://raw.githubusercontent.com/Nebula-Crafts/CPA-magpie-plugin/main/plugins/magpie-autoclaw/assets/logo.svg",
       "homepage": "https://github.com/Nebula-Crafts/CPA-magpie-plugin",
