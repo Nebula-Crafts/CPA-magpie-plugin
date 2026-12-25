@@ -56,7 +56,7 @@ jobs:
               ("ubuntu-24.04", "linux", "amd64", "so"),
               ("ubuntu-24.04-arm", "linux", "arm64", "so"),
               ("windows-latest", "windows", "amd64", "dll"),
-              ("macos-14", "darwin", "arm64", "dylib"),
+              ("macos-15", "darwin", "arm64", "dylib"),
           ]
           include = [
               {"plugin": plugin, "runner": runner, "goos": goos, "goarch": goarch, "ext": ext}
