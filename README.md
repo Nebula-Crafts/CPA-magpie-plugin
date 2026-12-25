@@ -5,8 +5,7 @@
 - 插件商店源（`plugins.store-sources`）：<https://raw.githubusercontent.com/Nebula-Crafts/CPA-magpie-plugin/main/registry.json>
 - 移植来源：Magpie（OpenCode 风格的 TS 插件，跑在 Bun 里）；目标形态：CPA 原生 Go 动态库（`.dll` / `.so` / `.dylib`）
 - 本仓库的 `plugins/magpie-template/` 是**已跑通的最小骨架**（OMC 风格页面 + 宿主桥接 + 自有管理路由），移植新插件时从它复制。
-
-> 当前 `registry.json` 的 `plugins` 为空数组：`magpie-template` 只作为模板与本地冒烟测试插件，不对外发布；第一个真正移植完成的插件发布后再往数组里加条目。
+- 已发布插件见下文「已发布插件」；`registry.json` 目前收录 1 个插件（`magpie-autoclaw`）。
 
 ## 在 OMC 中接入（实际部署形态）
 
@@ -25,7 +24,34 @@ OMC 控制台读取 CPA 的插件商店：内置 `Official` 源、编译进 OMC 
        - https://raw.githubusercontent.com/Nebula-Crafts/CPA-magpie-plugin/main/registry.json
    ```
 
-2. 回到 OMC 的插件商店，本仓库会以 `raw.githubusercontent.com` 为源名出现（OMC 按 URL 主机名给非内置源命名；只有内置的 OMC-Community 源显示专属名称）。列表为空时属正常，首个插件发布后即出现。
+2. 回到 OMC 的插件商店，本仓库会以 `raw.githubusercontent.com` 为源名出现（OMC 按 URL 主机名给非内置源命名；只有内置的 OMC-Community 源显示专属名称）。目前列表里会看到 `AutoClaw` 一条。
+
+## 已发布插件
+
+### magpie-autoclaw（AutoClaw，0.1.0）
+
+从 Magpie 插件 `@magpie-community/opencode-autoclaw-auth`（0.2.47）移植的 AutoClaw（智谱）订阅池插件：
+
+- 登录：国际版网页 OAuth（Google / z.ai，插件本地引导页 `127.0.0.1:18432` 起）、国内版手机短信、粘贴 accessToken
+- 执行器：复刻官方客户端指纹头（海外 `officialChatHeaders` 2.0.3、国内 `managedHeaders` 2.1.0），请求体去标记与整形，非流式/流式（`host.http.do_stream` 透传），同凭据并发闸门
+- 模型：静态种子表 + 上游模型目录（按 `gates` 过滤，失败回退静态表）
+- 额度：积分余额（v2 → v1 回退）+ 每日签到卡片/领取
+- 页面：OMC 控制台「插件 → AutoClaw」，管理路由在 `/v0/management/plugins/magpie-autoclaw/...`
+
+配置（CPA `plugins.configs.magpie-autoclaw`）：
+
+```yaml
+plugins:
+  enabled: true
+  configs:
+    magpie-autoclaw:
+      enabled: true
+      priority: 2
+      default_site: autoclaw   # autoclaw（国际版）| autoclaw-cn（国内版）
+      max_concurrency: 3       # 同凭据并发上限 1-100
+```
+
+详细说明、管理路由与已知限制（海外 OAuth 上游目前返回 `631002 当前版本已停止服务`）见 [`plugins/magpie-autoclaw/README.md`](./plugins/magpie-autoclaw/README.md)。
 
 ### OMC 下插件条目的三条行为（写进 README 免得踩坑）
 
@@ -78,20 +104,41 @@ plugins:
 .
 ├─ registry.json                     # CPA 插件商店源（schema_version 1）
 ├─ plugins/
-│  └─ magpie-template/               # 移植骨架 / 冒烟测试插件（不收录进 registry）
-│     ├─ Makefile                    # make test / make build / make package
-│     ├─ assets/logo.svg             # 商店卡片用图稿
+│  ├─ magpie-template/               # 移植骨架 / 冒烟测试插件（不收录进 registry）
+│  │  ├─ Makefile                    # make test / make build / make package
+│  │  ├─ assets/logo.svg             # 商店卡片用图稿
+│  │  └─ go/
+│  │     ├─ go.mod                   # 依赖 CLIProxyAPI/v8 sdk（ABI 1 插件契约）
+│  │     ├─ main.go                  # C ABI 入口（cliproxy_plugin_init 等）
+│  │     ├─ dispatch.go              # plugin.register/reconfigure、management.* 方法分发
+│  │     ├─ config.go                # plugins.configs.<id> 的 YAML 配置解析
+│  │     ├─ resources.go             # 内嵌页面/图稿/omc.json + ping 路由
+│  │     ├─ dispatch_test.go          # 契约测试
+│  │     └─ assets/
+│  │        ├─ index.html            # OMC 风格管理页（跟随主题/语言、宿主桥接）
+│  │        ├─ logo.svg
+│  │        └─ omc.json              # OMC 插件声明（可选，多语言描述）
+│  └─ magpie-autoclaw/               # AutoClaw 插件（已发布，registry 收录）
+│     ├─ Makefile
+│     ├─ README.md                   # 登录/执行器/额度/路由/限制说明
+│     ├─ assets/logo.svg             # 商店卡片图稿（registry.logo 指向它）
 │     └─ go/
-│        ├─ go.mod                   # 依赖 CLIProxyAPI/v8 sdk（ABI 1 插件契约）
-│        ├─ main.go                  # C ABI 入口（cliproxy_plugin_init 等）
-│        ├─ dispatch.go              # plugin.register/reconfigure、management.* 方法分发
-│        ├─ config.go                # plugins.configs.<id> 的 YAML 配置解析
-│        ├─ resources.go             # 内嵌页面/图稿/omc.json + ping 路由
-│        ├─ dispatch_test.go          # 契约测试
-│        └─ assets/
-│           ├─ index.html            # OMC 风格管理页（跟随主题/语言、宿主桥接）
-│           ├─ logo.svg
-│           └─ omc.json              # OMC 插件声明（可选，多语言描述）
+│        ├─ main.go / main_nocgo.go  # ABI 1 入口；无 CGO 时提供 hostRPC 桩供测试
+│        ├─ dispatch.go              # 方法分发与能力声明
+│        ├─ config.go                # default_site / max_concurrency
+│        ├─ headers.go               # 上游常量、指纹头族、JWT/签名工具
+│        ├─ host_http.go             # host.http.do 封装与错误语义
+│        ├─ credential.go            # 凭据结构、auth 文件命名、显示名、元数据保留
+│        ├─ refresh.go               # token 刷新（单飞 + 旋转备忘录）
+│        ├─ models.go                # 模型目录与静态种子表
+│        ├─ rewrite.go               # 请求体整形与去标记（unflag）
+│        ├─ executor.go              # 非流式/流式执行器、并发闸门
+│        ├─ quota.go                 # 积分余额、签到卡片与领取
+│        ├─ login.go                 # 本地 OAuth 引导页、短信、粘贴 token、auth.parse
+│        ├─ management.go            # 插件自有管理路由
+│        ├─ resources.go             # 页面/图稿/omc.json 与路由注册
+│        ├─ plugin_test.go           # 单测（14 个）
+│        └─ assets/                  # index.html、logo.svg、omc.json（go:embed）
 ├─ scripts/
 │  ├─ validate_registry.py           # 校验 registry.json（对齐 omc-community 规则）
 │  └─ package_plugin.py              # 打 zip + checksums.txt

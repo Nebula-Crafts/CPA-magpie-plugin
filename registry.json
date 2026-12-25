@@ -1,4 +1,38 @@
 {
   "schema_version": 1,
-  "plugins": []
+  "plugins": [
+    {
+      "id": "magpie-autoclaw",
+      "name": "AutoClaw",
+      "description": "从 Magpie 移植的 AutoClaw（智谱）原生 CPA 插件：国际版网页 OAuth、国内手机短信与 accessToken 登录，复刻官方客户端指纹的对话执行器，积分余额与每日签到额度，以及 Oh-My-CPA 风格管理页。",
+      "author": "Nebula-Crafts",
+      "version": "0.1.0",
+      "repository": "https://github.com/Nebula-Crafts/CPA-magpie-plugin",
+      "logo": "https://raw.githubusercontent.com/Nebula-Crafts/CPA-magpie-plugin/main/plugins/magpie-autoclaw/assets/logo.svg",
+      "homepage": "https://github.com/Nebula-Crafts/CPA-magpie-plugin",
+      "license": "MIT",
+      "tags": ["Provider", "OAuth", "Quota", "AutoClaw", "Magpie", "OMC"],
+      "locales": {
+        "zh-CN": {
+          "name": "AutoClaw",
+          "description": "从 Magpie 移植的 AutoClaw（智谱）原生 CPA 插件：国际版网页 OAuth、国内手机短信与 accessToken 登录，复刻官方客户端指纹的对话执行器，积分余额与每日签到额度，以及 Oh-My-CPA 风格管理页。"
+        },
+        "zh-Hant": {
+          "name": "AutoClaw",
+          "description": "從 Magpie 移植的 AutoClaw（智譜）原生 CPA 外掛：國際版網頁 OAuth、國內手機簡訊與 accessToken 登入，複刻官方客戶端指紋的對話執行器，積分餘額與每日簽到額度，以及 Oh-My-CPA 風格管理頁。"
+        },
+        "en": {
+          "name": "AutoClaw",
+          "description": "Native CLIProxyAPI plugin ported from Magpie for AutoClaw (Zhipu): overseas web OAuth, CN SMS and access-token sign-in, an executor reproducing the official client fingerprint, credit balance and daily check-in quota, and an Oh-My-CPA styled management page."
+        },
+        "ms": {
+          "name": "AutoClaw",
+          "description": "Pemalam CLIProxyAPI asli yang dipindahkan daripada Magpie untuk AutoClaw (Zhipu): OAuth web antarabangsa, SMS CN dan log masuk token akses, pelaksana yang meniru cap jari klien rasmi, baki kredit dan kuota daftar masuk harian, serta halaman pengurusan bergaya Oh-My-CPA."
+        }
+      },
+      "install": {
+        "type": "github-release"
+      }
+    }
+  ]
 }
