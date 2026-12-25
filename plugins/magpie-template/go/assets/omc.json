@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "plugin_id": "magpie-template",
+  "plugin_version": "0.1.0",
+  "i18n": {
+    "description": {
+      "zh": "从 Magpie 移植到 CPA 的原生插件骨架（Oh-My-CPA 风格）：内嵌管理页、跟随 OMC 主题与语言、演示宿主桥接与插件自有管理路由。",
+      "en": "Native CLIProxyAPI plugin skeleton ported from Magpie, styled for Oh-My-CPA: an embedded management page that follows OMC theme and language, host bridge helpers, and a plugin-owned management route demo.",
+      "zh-Hant": "從 Magpie 移植到 CPA 的原生外掛骨架（Oh-My-CPA 風格）：內嵌管理頁、跟隨 OMC 主題與語言、示範宿主橋接與外掛自有管理路由。",
+      "ms": "Rangka kerja pemalam asli CLIProxyAPI yang dipindahkan dari Magpie, bergaya Oh-My-CPA: halaman pengurusan terbenam yang mengikut tema dan bahasa OMC, pembantu jambatan hos, dan demo laluan pengurusan milik pemalam."
+    }
+  }
+}

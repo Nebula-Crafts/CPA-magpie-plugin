@@ -1,0 +1,584 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Magpie 模板插件</title>
+<style>
+  /* ── Oh-My-CPA 风格 token ───────────────────────────────────────────────
+     取自 OMC 的 OMC Dark / OMC Light 调色板（apps/web/src/index.css、palette.ts）：
+     页面 = bg，卡片 = surface，浮层 = elevated；比值来自 --fg 的百分比混色。
+     主题由 OMC 插件宿主写在父文档 <html data-theme="light|dark">，本页脚本同步过来。 */
+  :root {
+    color-scheme: dark;
+    --bg: #131314;
+    --surface: #1b1b1c;
+    --elevated: #212123;
+    --fg: #e3e3e4;
+    --fg-2: #a7a7ab;
+    --muted: #7b7b7f;
+    --border: #2b2b2d;
+    --accent: #00a2fb;
+    --success: #10b981;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --shade: #000000;
+    --ring: color-mix(in srgb, var(--fg) 9%, transparent);
+    --lift: color-mix(in srgb, var(--fg) 12.5%, transparent);
+    --radius-sm: 4px;
+    --radius-md: 6px;
+    --radius-lg: 10px;
+    --radius-xl: 12px;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --bg: #f7f7f8;
+    --surface: #f0f0f2;
+    --elevated: #fefefe;
+    --fg: #1e1e20;
+    --fg-2: #525255;
+    --muted: #78787c;
+    --border: #dcdcde;
+    --accent: #1c6ba3;
+    --success: #0f9d76;
+    --warn: #b45309;
+    --danger: #dc2626;
+    --shade: #0e0e0f;
+    --ring: color-mix(in srgb, var(--fg) 9%, transparent);
+    --lift: color-mix(in srgb, var(--fg) 11.5%, transparent);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-ui);
+    font-size: 13px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+  .page {
+    max-width: 960px;
+    margin: 0 auto;
+    padding: 24px 24px 48px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* 头部：标识 + 标题 + 状态标签 */
+  .head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .brand img {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--radius-lg);
+    box-shadow: 0 0 0 1px var(--ring);
+    flex: none;
+  }
+  .brand h1 { margin: 0; font-size: 20px; font-weight: 600; line-height: 1.25; letter-spacing: -0.01em; }
+  .brand p { margin: 2px 0 0; color: var(--fg-2); font-size: 13px; }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 10px;
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    box-shadow: 0 0 0 1px var(--ring);
+    color: var(--fg-2);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .chip[data-tone="ok"] .dot { background: var(--success); }
+  .chip[data-tone="warn"] .dot { background: var(--warn); }
+  .chip[data-tone="off"] .dot { background: var(--muted); }
+
+  /* 卡片网格 */
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .span-2 { grid-column: 1 / -1; }
+  @media (max-width: 720px) { .grid { grid-template-columns: minmax(0, 1fr); } }
+
+  .card {
+    background: var(--surface);
+    border-radius: var(--radius-xl);
+    padding: 16px 18px 18px;
+    box-shadow: 0 0 0 1px var(--ring), 0 1px 2px color-mix(in srgb, var(--shade) 6%, transparent);
+    min-width: 0;
+  }
+  .card h2 {
+    margin: 0 0 12px;
+    font-size: 12px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  /* 键值行 */
+  .rows { display: flex; flex-direction: column; gap: 8px; margin: 0; }
+  .row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  .row dt { color: var(--muted); font-size: 12px; flex: none; }
+  .row dd {
+    margin: 0;
+    text-align: right;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: var(--fg);
+    font-variant-numeric: tabular-nums;
+  }
+  .row dd.mono { font-family: var(--font-mono); font-size: 12px; }
+  .row dd.muted { color: var(--muted); }
+
+  /* 按钮：与 OMC 控件一致 —— 6px 圆角、墨色主按钮、无边框靠阴影分层 */
+  .actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .btn {
+    appearance: none;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-md);
+    font: inherit;
+    font-weight: 500;
+    cursor: pointer;
+    background: var(--fg);
+    color: var(--bg);
+    box-shadow: 0 1px 1px color-mix(in srgb, var(--shade) 8%, transparent);
+    transition: background 120ms ease;
+  }
+  .btn:hover { background: color-mix(in srgb, var(--fg) 86%, var(--bg)); }
+  .btn:active { background: color-mix(in srgb, var(--fg) 76%, var(--bg)); }
+  .btn:disabled { opacity: 0.55; cursor: default; }
+  .btn.secondary {
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    color: var(--fg);
+    box-shadow: 0 0 0 1px var(--ring);
+  }
+  .btn.secondary:hover { background: color-mix(in srgb, var(--fg) 10%, transparent); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .hint { color: var(--muted); font-size: 12px; margin: 0 0 10px; }
+  .hint code {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    color: var(--fg-2);
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    border-radius: var(--radius-sm);
+    padding: 1px 5px;
+  }
+
+  pre.output {
+    margin: 0;
+    padding: 12px 14px;
+    background: var(--bg);
+    border-radius: var(--radius-lg);
+    box-shadow: inset 0 0 0 1px var(--ring);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--fg-2);
+    max-height: 220px;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  pre.output[data-state="ok"] { color: var(--fg); }
+  pre.output[data-state="error"] { color: var(--danger); }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: var(--radius-sm);
+    background: color-mix(in srgb, var(--fg) 6%, transparent);
+    color: var(--fg-2);
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="40" height="40">
+      <div>
+        <h1 data-i18n="title">Magpie 模板插件</h1>
+        <p data-i18n="subtitle">从 Magpie 移植的 CPA 原生插件骨架 · Oh-My-CPA 风格</p>
+      </div>
+    </div>
+    <span class="chip" id="runtime-chip" data-tone="off"><i class="dot"></i><span id="runtime-chip-text">读取中…</span></span>
+  </header>
+
+  <section class="grid">
+    <article class="card">
+      <h2 data-i18n="section.identity">插件信息</h2>
+      <dl class="rows">
+        <div class="row"><dt data-i18n="field.id">插件 ID</dt><dd class="mono" id="row-id">magpie-template</dd></div>
+        <div class="row"><dt data-i18n="field.version">版本</dt><dd class="mono" id="row-version">—</dd></div>
+        <div class="row"><dt data-i18n="field.status">网关状态</dt><dd id="row-status">—</dd></div>
+        <div class="row"><dt data-i18n="field.generation">运行时 generation</dt><dd class="mono" id="row-generation">—</dd></div>
+      </dl>
+    </article>
+
+    <article class="card">
+      <h2 data-i18n="section.bridge">控制台桥接</h2>
+      <dl class="rows">
+        <div class="row"><dt data-i18n="field.theme">主题</dt><dd id="bridge-theme">—</dd></div>
+        <div class="row"><dt data-i18n="field.language">语言</dt><dd id="bridge-language">—</dd></div>
+        <div class="row"><dt data-i18n="field.credential">管理凭据</dt><dd id="bridge-credential">—</dd></div>
+        <div class="row"><dt data-i18n="field.host">宿主页面</dt><dd id="bridge-host">—</dd></div>
+      </dl>
+    </article>
+
+    <article class="card span-2">
+      <h2 data-i18n="section.ping">插件自有管理路由</h2>
+      <p class="hint" data-i18n-html="ping.hint">
+        按钮会调用 <code>/v0/management/plugins/magpie-template/ping</code>。在 OMC 控制台里，宿主脚本会把请求改写到
+        <code>/api/v1/plugin-host/…</code> 并在具备运行时身份时升级为作用域路由
+        <code>/v8/management/plugin-routes/magpie-template/plugins/magpie-template/ping</code>。
+      </p>
+      <div class="actions">
+        <button class="btn" id="ping-btn" type="button" data-i18n="ping.button">调用 ping</button>
+        <button class="btn secondary" id="refresh-btn" type="button" data-i18n="ping.refresh">刷新状态</button>
+        <span class="badge" id="ping-meta">—</span>
+      </div>
+      <pre class="output" id="ping-output" aria-live="polite">—</pre>
+    </article>
+  </section>
+</main>
+
+<script>
+(function () {
+  'use strict';
+
+  var PLUGIN_ID = 'magpie-template';
+  var PING_URL = '/v0/management/plugins/' + PLUGIN_ID + '/ping';
+  var CPAMC_STORAGE_KEY = 'cli-proxy-auth';
+  var CPAMC_PREFIX = 'enc::v2::';
+  var CPAMC_SALT = 'cli-proxy-api-webui::secure-storage';
+
+  var I18N = {
+    zh: {
+      'title': 'Magpie 模板插件',
+      'subtitle': '从 Magpie 移植的 CPA 原生插件骨架 · Oh-My-CPA 风格',
+      'section.identity': '插件信息',
+      'section.bridge': '控制台桥接',
+      'section.ping': '插件自有管理路由',
+      'field.id': '插件 ID',
+      'field.version': '版本',
+      'field.status': '网关状态',
+      'field.generation': '运行时 generation',
+      'field.theme': '主题',
+      'field.language': '语言',
+      'field.credential': '管理凭据',
+      'field.host': '宿主页面',
+      'value.dark': '深色（OMC Dark）',
+      'value.light': '浅色（OMC Light）',
+      'value.unknown': '—',
+      'status.loading': '读取中…',
+      'status.running': '运行中',
+      'status.disabled': '已停用',
+      'status.pending': '已启用，等待网关加载',
+      'status.solo': '未连接 OMC 控制台',
+      'credential.omc': 'OMC 宿主注入（会话 Cookie）',
+      'credential.local': '本地 cli-proxy-auth',
+      'credential.none': '未找到管理凭据',
+      'host.omc': 'OMC 插件宿主（/api/v1/plugin-host）',
+      'host.direct': 'CPA 原生资源路径',
+      'host.unknown': '未知',
+      'ping.hint': '按钮会调用 <code>/v0/management/plugins/magpie-template/ping</code>。在 OMC 控制台里，宿主脚本会把请求改写到 <code>/api/v1/plugin-host/…</code> 并在具备运行时身份时升级为作用域路由 <code>/v8/management/plugin-routes/magpie-template/plugins/magpie-template/ping</code>。',
+      'ping.button': '调用 ping',
+      'ping.refresh': '刷新状态',
+      'ping.pending': '请求中…',
+      'ping.failed': '请求失败'
+    },
+    en: {
+      'title': 'Magpie Template Plugin',
+      'subtitle': 'Native CPA plugin skeleton ported from Magpie · Oh-My-CPA styled',
+      'section.identity': 'Plugin',
+      'section.bridge': 'Console bridge',
+      'section.ping': 'Plugin-owned management route',
+      'field.id': 'Plugin ID',
+      'field.version': 'Version',
+      'field.status': 'Gateway status',
+      'field.generation': 'Runtime generation',
+      'field.theme': 'Theme',
+      'field.language': 'Language',
+      'field.credential': 'Management credential',
+      'field.host': 'Host page',
+      'value.dark': 'Dark (OMC Dark)',
+      'value.light': 'Light (OMC Light)',
+      'value.unknown': '—',
+      'status.loading': 'Loading…',
+      'status.running': 'Running',
+      'status.disabled': 'Disabled',
+      'status.pending': 'Enabled, waiting for gateway load',
+      'status.solo': 'Not inside the OMC console',
+      'credential.omc': 'Injected by OMC host (session cookie)',
+      'credential.local': 'Local cli-proxy-auth',
+      'credential.none': 'No management credential found',
+      'host.omc': 'OMC plugin host (/api/v1/plugin-host)',
+      'host.direct': 'CPA native resource path',
+      'host.unknown': 'Unknown',
+      'ping.hint': 'The button calls <code>/v0/management/plugins/magpie-template/ping</code>. Inside the OMC console, the host shim rewrites it to <code>/api/v1/plugin-host/…</code> and, with runtime identity available, upgrades it to the scoped route <code>/v8/management/plugin-routes/magpie-template/plugins/magpie-template/ping</code>.',
+      'ping.button': 'Call ping',
+      'ping.refresh': 'Refresh status',
+      'ping.pending': 'Requesting…',
+      'ping.failed': 'Request failed'
+    }
+  };
+
+  var state = { lang: 'zh', theme: 'dark', entry: null, inOmcHost: false };
+
+  function $(id) { return document.getElementById(id); }
+  function t(key) {
+    var dict = I18N[state.lang] || I18N.zh;
+    return dict[key] || I18N.zh[key] || key;
+  }
+
+  // 注意用 location.href 而不是 location.pathname：OMC 宿主脚本会把页面里的
+  // location.pathname 改写成不含宿主前缀的自然路径，href 才是浏览器里的真实地址。
+  function isOmcHostPath() {
+    return location.href.indexOf('/api/v1/plugin-host/') !== -1;
+  }
+
+  // 父文档就是 OMC 的 pluginFrameShell.html；主题与语言写在它的 <html> 上。
+  function shellRoot() {
+    try {
+      if (window.parent && window.parent !== window && window.parent.document) {
+        return window.parent.document.documentElement;
+      }
+    } catch (err) { /* 跨域时忽略 */ }
+    return null;
+  }
+
+  function readShellContext() {
+    var root = shellRoot();
+    var themeAttr = root ? root.getAttribute('data-theme') : '';
+    var theme = (themeAttr === 'light' || themeAttr === 'dark')
+      ? themeAttr
+      : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    var lang = (root && root.getAttribute('lang')) || navigator.language || 'zh-CN';
+    return {
+      theme: theme,
+      lang: lang,
+      langKey: String(lang).toLowerCase().indexOf('zh') === 0 ? 'zh' : 'en'
+    };
+  }
+
+  function applyShellContext() {
+    var ctx = readShellContext();
+    state.theme = ctx.theme;
+    state.lang = ctx.langKey;
+    document.documentElement.setAttribute('data-theme', ctx.theme);
+    document.documentElement.setAttribute('lang', ctx.lang);
+    applyI18n();
+    renderBridge();
+  }
+
+  function applyI18n() {
+    var nodes = document.querySelectorAll('[data-i18n]');
+    for (var i = 0; i < nodes.length; i++) {
+      nodes[i].textContent = t(nodes[i].getAttribute('data-i18n'));
+    }
+    var htmlNodes = document.querySelectorAll('[data-i18n-html]');
+    for (var j = 0; j < htmlNodes.length; j++) {
+      htmlNodes[j].innerHTML = t(htmlNodes[j].getAttribute('data-i18n-html'));
+    }
+    document.title = t('title');
+  }
+
+  function watchShell() {
+    var root = shellRoot();
+    if (!root || typeof MutationObserver === 'undefined') return;
+    try {
+      new MutationObserver(applyShellContext).observe(root, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'lang']
+      });
+    } catch (err) { /* 忽略 */ }
+  }
+
+  // OMC 控制台在页面加载前把 CPA 管理密钥镜像进 localStorage 的 cli-proxy-auth（CPAMC 兼容格式）。
+  function cpamcManagementKey() {
+    try {
+      var raw = window.localStorage.getItem(CPAMC_STORAGE_KEY);
+      if (!raw || raw.indexOf(CPAMC_PREFIX) !== 0) return '';
+      var binary = window.atob(raw.slice(CPAMC_PREFIX.length));
+      var keyBytes = new TextEncoder().encode(CPAMC_SALT + '|' + location.host);
+      var bytes = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i) ^ keyBytes[i % keyBytes.length];
+      var parsed = JSON.parse(new TextDecoder().decode(bytes));
+      return (parsed && parsed.state && parsed.state.managementKey) || '';
+    } catch (err) {
+      return '';
+    }
+  }
+
+  function credentialSource() {
+    if (cpamcManagementKey()) return 'local';
+    if (state.inOmcHost) return 'omc';
+    return 'none';
+  }
+
+  function setChip(text, tone) {
+    $('runtime-chip').setAttribute('data-tone', tone || 'off');
+    $('runtime-chip-text').textContent = text;
+  }
+
+  function renderBridge() {
+    $('bridge-theme').textContent = state.theme === 'light' ? t('value.light') : t('value.dark');
+    $('bridge-language').textContent = document.documentElement.getAttribute('lang') || navigator.language || '—';
+    $('bridge-credential').textContent = t('credential.' + credentialSource());
+    $('bridge-host').textContent = state.inOmcHost ? t('host.omc') : (state.hostProbed ? t('host.direct') : t('host.unknown'));
+  }
+
+  function renderEntry() {
+    var entry = state.entry;
+    if (!entry) {
+      $('row-version').textContent = '—';
+      $('row-status').textContent = t('status.solo');
+      $('row-generation').textContent = '—';
+      return;
+    }
+    var meta = entry.metadata || {};
+    $('row-version').textContent = meta.version || '—';
+    $('row-generation').textContent = entry.runtime_generation || '—';
+    if (entry.effective_enabled) {
+      $('row-status').textContent = t('status.running');
+      setChip(t('status.running'), 'ok');
+    } else if (entry.enabled) {
+      $('row-status').textContent = t('status.pending');
+      setChip(t('status.pending'), 'warn');
+    } else {
+      $('row-status').textContent = t('status.disabled');
+      setChip(t('status.disabled'), 'off');
+    }
+  }
+
+  // OMC 控制台的插件列表（会话 Cookie 同源鉴权）。CPA 原生面板里没有这个接口，静默回退。
+  function refreshEntry() {
+    setChip(t('status.loading'), 'off');
+    return fetch('/api/v1/management/plugins', {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'Accept': 'application/json' }
+    }).then(function (res) {
+      if (!res.ok) throw new Error('plugins ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      var list = (data && data.plugins) || [];
+      for (var i = 0; i < list.length; i++) {
+        if (list[i] && list[i].id === PLUGIN_ID) { state.entry = list[i]; break; }
+      }
+      renderEntry();
+      renderBridge();
+      return state.entry;
+    }).catch(function () {
+      state.entry = null;
+      renderEntry();
+      renderBridge();
+      setChip(t('status.solo'), 'off');
+      return null;
+    });
+  }
+
+  function callPing() {
+    var headers = { 'Accept': 'application/json' };
+    var key = cpamcManagementKey();
+    if (key) headers['Authorization'] = 'Bearer ' + key;
+    return fetch(PING_URL, {
+      method: 'GET',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: headers
+    }).then(function (res) {
+      return res.text().then(function (text) {
+        var body = text;
+        try { body = JSON.parse(text); } catch (err) { /* 保留纯文本 */ }
+        return { ok: res.ok, status: res.status, body: body };
+      });
+    });
+  }
+
+  function renderPing(result) {
+    var out = $('ping-output');
+    var meta = $('ping-meta');
+    if (result.ok) {
+      out.setAttribute('data-state', 'ok');
+      out.textContent = JSON.stringify(result.body, null, 2);
+      meta.textContent = 'HTTP ' + result.status;
+    } else {
+      out.setAttribute('data-state', 'error');
+      out.textContent = typeof result.body === 'string' ? result.body : JSON.stringify(result.body, null, 2);
+      meta.textContent = 'HTTP ' + result.status;
+    }
+  }
+
+  function runPing() {
+    var button = $('ping-btn');
+    button.disabled = true;
+    $('ping-output').textContent = t('ping.pending');
+    callPing().then(function (result) {
+      renderPing(result);
+      var body = result.body;
+      if (result.ok && body && typeof body === 'object' && body.version) {
+        $('row-version').textContent = body.version;
+      }
+      // 拿到插件版本后顺手取一次 OMC 列表，让 chip 与状态和网关对齐。
+      if (!state.entry) refreshEntry();
+    }).catch(function (err) {
+      $('ping-output').setAttribute('data-state', 'error');
+      $('ping-output').textContent = t('ping.failed') + ': ' + (err && err.message ? err.message : String(err));
+      $('ping-meta').textContent = t('ping.failed');
+    }).then(function () {
+      button.disabled = false;
+    });
+  }
+
+  function boot() {
+    state.inOmcHost = isOmcHostPath();
+    state.hostProbed = !state.inOmcHost;
+    applyShellContext();
+    watchShell();
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(prefers-color-scheme: dark)');
+      var onChange = function () { if (!shellRoot()) applyShellContext(); };
+      if (mq.addEventListener) mq.addEventListener('change', onChange);
+      else if (mq.addListener) mq.addListener(onChange);
+    }
+    $('ping-btn').addEventListener('click', runPing);
+    $('refresh-btn').addEventListener('click', function () { refreshEntry(); });
+    renderEntry();
+    renderBridge();
+    refreshEntry().then(function () {
+      if (!state.entry) setChip(t('status.solo'), 'off');
+    });
+    runPing();
+  }
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
+  }
+})();
+</script>
+</body>
+</html>

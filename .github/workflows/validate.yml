@@ -1,0 +1,35 @@
+name: Validate plugin source
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - name: Validate registry.json
+        run: python3 scripts/validate_registry.py
+      - name: Package script self-check
+        run: python3 -m py_compile scripts/package_plugin.py scripts/validate_registry.py
+
+  plugins:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: plugins/magpie-template/go/go.mod
+          cache-dependency-path: plugins/magpie-template/go/go.sum
+      - name: Test magpie-template
+        working-directory: plugins/magpie-template/go
+        run: go test ./...

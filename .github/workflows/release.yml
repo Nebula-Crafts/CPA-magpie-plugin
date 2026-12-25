@@ -1,0 +1,171 @@
+name: Build and release plugins
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build, e.g. v0.1.0'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      plugins: ${{ steps.scan.outputs.plugins }}
+      matrix: ${{ steps.scan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Resolve release version from tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${TAG#v}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      - name: Discover plugins and build target matrix
+        id: scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          plugins=()
+          for dir in plugins/*/; do
+            id="$(basename "$dir")"
+            case "$id" in _*) continue ;; esac
+            [[ -f "$dir/go/go.mod" ]] || continue
+            plugins+=("$id")
+          done
+          if [[ ${#plugins[@]} -eq 0 ]]; then
+            echo "::error::no plugin found under plugins/*/go/go.mod"
+            exit 1
+          fi
+          PLUGINS_NEWLINE="$(printf '%s\n' "${plugins[@]}")" python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os
+          plugins = [p for p in os.environ["PLUGINS_NEWLINE"].splitlines() if p]
+          targets = [
+              ("ubuntu-24.04", "linux", "amd64", "so"),
+              ("ubuntu-24.04-arm", "linux", "arm64", "so"),
+              ("windows-latest", "windows", "amd64", "dll"),
+              ("macos-14", "darwin", "arm64", "dylib"),
+          ]
+          include = [
+              {"plugin": plugin, "runner": runner, "goos": goos, "goarch": goarch, "ext": ext}
+              for plugin in plugins
+              for (runner, goos, goarch, ext) in targets
+          ]
+          print("plugins=" + json.dumps(plugins, separators=(",", ":")))
+          print("matrix=" + json.dumps({"include": include}, separators=(",", ":")))
+          PY
+
+  build:
+    name: ${{ matrix.plugin }} · ${{ matrix.goos }}/${{ matrix.goarch }}
+    needs: discover
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: plugins/${{ matrix.plugin }}/go/go.mod
+          cache-dependency-path: plugins/${{ matrix.plugin }}/go/go.sum
+      - name: Test ${{ matrix.plugin }}
+        working-directory: plugins/${{ matrix.plugin }}/go
+        run: go test ./...
+      - name: Build c-shared library
+        shell: bash
+        working-directory: plugins/${{ matrix.plugin }}
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          LIB_EXT: ${{ matrix.ext }}
+          VERSION: ${{ needs.discover.outputs.version }}
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          cd go
+          CGO_ENABLED=1 go build -trimpath -buildmode=c-shared \
+            -ldflags "-s -w -X main.pluginVersion=${VERSION}" \
+            -o "../build/${{ matrix.plugin }}.${LIB_EXT}" .
+          rm -f "../build/${{ matrix.plugin }}.h"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lib-${{ matrix.plugin }}-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: plugins/${{ matrix.plugin }}/build/${{ matrix.plugin }}.${{ matrix.ext }}
+          if-no-files-found: error
+
+  release:
+    needs: [discover, build]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Package zips and checksums.txt
+        shell: bash
+        env:
+          MATRIX_JSON: ${{ needs.discover.outputs.matrix }}
+          VERSION: ${{ needs.discover.outputs.version }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, shutil, subprocess, sys
+          from pathlib import Path
+
+          matrix = json.loads(os.environ["MATRIX_JSON"])["include"]
+          version = os.environ["VERSION"]
+          dist = Path("dist")
+          if dist.exists():
+              shutil.rmtree(dist)
+          dist.mkdir()
+          staging = dist / ".staging"
+          for row in matrix:
+              lib_name = f"{row['plugin']}.{row['ext']}"
+              source = Path("artifacts") / f"lib-{row['plugin']}-{row['goos']}-{row['goarch']}" / lib_name
+              if not source.is_file():
+                  raise SystemExit(f"missing artifact library: {source}")
+              staging.mkdir(parents=True, exist_ok=True)
+              staged = staging / lib_name
+              shutil.copy2(source, staged)
+              subprocess.run([
+                  sys.executable, "scripts/package_plugin.py", "zip",
+                  "--plugin-id", row["plugin"], "--version", version,
+                  "--goos", row["goos"], "--goarch", row["goarch"],
+                  "--library", str(staged), "--out", str(dist),
+              ], check=True)
+              shutil.rmtree(staging)
+          zips = sorted(str(path) for path in dist.glob("*.zip"))
+          if not zips:
+              raise SystemExit("no archives were packaged")
+          subprocess.run([
+              sys.executable, "scripts/package_plugin.py", "checksums",
+              "--out", str(dist / "checksums.txt"), *zips,
+          ], check=True)
+          PY
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.zip dist/checksums.txt --clobber
+          else
+            gh release create "$TAG" dist/*.zip dist/checksums.txt \
+              --title "$TAG" --notes "CPA 插件商店发布 $TAG：各平台插件 zip 与 checksums.txt。"
+          fi
